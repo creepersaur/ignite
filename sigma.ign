@@ -1,1 +1,32 @@
-println("Hello World");
+using Std::Random::int_range;
+
+let memory = list(0, 30_000)
+let pointer, i = 0, -1
+let code = "
+>?>>+++++[<+++++>-]<+<[>->+<[>]>[<+>-]<<[<]>-]>>>++++++++[<++++++++>-]<+.
+"
+let loops = []
+
+while ++i < code.len() => match code[i] {
+	"+" => memory[pointer] = (memory[pointer] + 1) % 256,
+	"-" => memory[pointer] = (memory[pointer] - 1) % 256,
+	">" => pointer = (pointer + 1) % memory.len(),
+	"<" => pointer = (pointer - 1) % memory.len(),
+	"." => print(char(memory[pointer])),
+	"," => memory[pointer] = int(char(Std::IO::read_line()[0])),
+	"?" => memory[pointer] = int_range(0, 255),
+	"[" => if memory[pointer] == 0 {
+				while i < code.len() and code[i] != "]" {
+					i++
+				}
+			} else {
+				loops.push(i)
+			},
+	"]" => if memory[pointer] == 0 {
+		loops.pop()
+	} else {
+		i = loops[-1]
+	},
+}
+
+// println("\n", memory)

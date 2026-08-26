@@ -93,7 +93,7 @@ impl Compiler {
         }
 
         self.remove_dead_code();
-		self.remove_forward_jumps();
+        self.remove_forward_jumps();
         self.remove_nops();
         self.remove_store_load_pairs();
         self.trim_end_pops();
@@ -455,9 +455,43 @@ impl Compiler {
         }
     }
 
+    fn jump_targets(&self) -> std::collections::HashSet<usize> {
+        let mut targets = std::collections::HashSet::new();
+        for inst in &self.instructions {
+            match inst {
+                Inst::JUMP(t)
+                | Inst::JUMP_IF_FALSE(t)
+                | Inst::JUMP_IF_TRUE(t)
+                | Inst::JUMP_IF_NOT_NIL(t)
+                | Inst::FOR_ITER(t) => {
+                    targets.insert(*t as usize);
+                }
+                Inst::MAKE_CLOSURE(layout) => {
+                    targets.insert(layout.entry as usize);
+                }
+                Inst::PUSH(boxed) => {
+                    if let Value::Function(f) = &**boxed {
+                        targets.insert(f.entry);
+                    }
+                }
+                _ => {}
+            }
+        }
+        targets
+    }
+
     pub fn remove_store_load_pairs(&mut self) {
+        let jump_targets = self.jump_targets();
+
         let mut i = 0;
         while i < self.instructions.len().saturating_sub(1) {
+            // Never fold a LOAD that's a jump target
+            // control flow can enter there directly, skipping the STORE this collapse assumes runs first
+            if jump_targets.contains(&(i + 1)) {
+                i += 1;
+                continue;
+            }
+
             let is_redundant = match (&self.instructions[i], &self.instructions[i + 1]) {
                 (
                     Inst::STORE_LOCAL {
@@ -469,19 +503,14 @@ impl Compiler {
                         depth: depth_b,
                     },
                 ) => *id_a == *id_b && *depth_a == *depth_b,
-
                 (Inst::STORE_GLOBAL(id_a), Inst::LOAD_GLOBAL(id_b)) => *id_a == *id_b,
-
                 (Inst::SET_UPVALUE { id: id_a, .. }, Inst::LOAD_UPVALUE { id: id_b, .. }) => {
                     *id_a == *id_b
                 }
-
                 (Inst::SET_GLOBAL(id_a), Inst::LOAD_GLOBAL(id_b)) => *id_a == *id_b,
-
                 (Inst::SET_LOCAL { id: id_a, .. }, Inst::LOAD_LOCAL { id: id_b, .. }) => {
                     *id_a == *id_b
                 }
-
                 _ => false,
             };
 

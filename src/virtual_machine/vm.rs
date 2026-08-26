@@ -999,7 +999,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
 
                     if !handled {
                         if let (Value::Number(a), Value::Number(b)) = (a, b) {
-                            self.stack.push(Value::Number(a % b));
+                            self.stack.push(Value::Number(a.rem_euclid(*b)));
                         } else {
                             panic!("Cannot MOD `{}` and `{}`", a.get_type(), b.get_type());
                         }
