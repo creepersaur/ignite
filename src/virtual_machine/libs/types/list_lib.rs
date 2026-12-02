@@ -35,7 +35,11 @@ list_functions![
     "copy",
     "count",
     "sort",
+    "sorted",
+    "sort_by",
+    "sorted_by",
     "reverse",
+    "reversed",
     "fill",
     "rep",
     "push_n",
@@ -155,8 +159,8 @@ impl ListLib {
                     vm.run(false, true);
                     let new_value = vm.pop();
                     if new_value.is_truthy() {
-						new_array.push(i.clone());
-					}
+                        new_array.push(i.clone());
+                    }
                 }
 
                 return Value::List(TList::new(rc!(RefCell::new(new_array))));
@@ -174,12 +178,12 @@ impl ListLib {
         if let Value::List(inner) = list {
             if let Value::Function(f) = func {
                 inner.values.borrow_mut().retain(|i| {
-					vm.stack.push(i.clone());
+                    vm.stack.push(i.clone());
                     vm.call_function(*f.clone(), 1);
                     vm.run(false, true);
                     let new_value = vm.pop();
                     new_value.is_truthy()
-				});
+                });
 
                 return Value::NIL;
             } else {
@@ -305,11 +309,96 @@ impl ListLib {
                 .values
                 .borrow_mut()
                 .sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
+            list.clone()
         } else {
             panic!("Can only use list.sort on Lists");
         }
+    }
 
-        Value::NIL
+    fn sorted(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let list = get_args!(args);
+
+        if let Value::List(inner) = list {
+            let mut cloned_values = inner.values.borrow().clone();
+            cloned_values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
+            Value::List(TList::new(rc!(RefCell::new(cloned_values))))
+        } else {
+            panic!("Can only use list.sort on Lists");
+        }
+    }
+
+    fn sort_by_values(vm: &mut VM, values: &mut Vec<Value>, func: Value, fn_name: &str) {
+        if let Value::Function(f) = func {
+            let mut sort_error: Option<String> = None;
+
+            values.sort_by(|a, b| {
+                if sort_error.is_some() {
+                    return Ordering::Equal;
+                }
+
+                vm.stack.push(a.clone());
+                vm.stack.push(b.clone());
+                vm.call_function(*f.clone(), 2);
+                vm.run(false, true);
+                let result = vm.pop();
+
+                match result {
+                    Value::Number(n) => {
+                        if n < 0.0 {
+                            Ordering::Less
+                        } else if n > 0.0 {
+                            Ordering::Greater
+                        } else {
+                            Ordering::Equal
+                        }
+                    }
+                    Value::Bool(is_less) => {
+                        if is_less {
+                            Ordering::Less
+                        } else {
+                            Ordering::Greater
+                        }
+                    }
+                    other => {
+                        sort_error = Some(format!(
+                            "Expected number or bool from comparator in list.{fn_name}, got {:?}",
+                            other
+                        ));
+                        Ordering::Equal
+                    }
+                }
+            });
+
+            if let Some(err) = sort_error {
+                panic!("{err}");
+            }
+        } else {
+            panic!("Expected function in list.{fn_name}");
+        }
+    }
+
+    fn sort_by(vm: &mut VM, args: Vec<Value>) -> Value {
+        let [list, func] = get_args!(args, 2);
+
+        if let Value::List(inner) = list {
+            let mut values = inner.values.borrow_mut();
+            Self::sort_by_values(vm, &mut values, func, "sort_by");
+            Value::NIL
+        } else {
+            panic!("Can only use list.sort_by on Lists");
+        }
+    }
+
+    fn sorted_by(vm: &mut VM, args: Vec<Value>) -> Value {
+        let [list, func] = get_args!(args, 2);
+
+        if let Value::List(inner) = list {
+            let mut cloned_values = inner.values.borrow().clone();
+            Self::sort_by_values(vm, &mut cloned_values, func, "sorted_by");
+            Value::List(TList::new(rc!(RefCell::new(cloned_values))))
+        } else {
+            panic!("Can only use list.sorted_by on Lists");
+        }
     }
 
     fn reverse(_vm: &mut VM, args: Vec<Value>) -> Value {
@@ -317,11 +406,22 @@ impl ListLib {
 
         if let Value::List(inner) = list {
             inner.values.borrow_mut().reverse();
+            list.clone()
         } else {
             panic!("Can only use list.reverse on Lists");
         }
+    }
 
-        Value::NIL
+    fn reversed(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let list = get_args!(args);
+
+        if let Value::List(inner) = list {
+            let mut cloned_values = inner.values.borrow().clone();
+            cloned_values.reverse();
+            Value::List(TList::new(rc!(RefCell::new(cloned_values))))
+        } else {
+            panic!("Can only use list.reverse on Lists");
+        }
     }
 
     fn fill(_vm: &mut VM, args: Vec<Value>) -> Value {
@@ -414,7 +514,11 @@ impl Library for ListLib {
             x if x == hash_u64!("find") => boxed!(Self::find),
             x if x == hash_u64!("contains") => boxed!(Self::contains),
             x if x == hash_u64!("sort") => boxed!(Self::sort),
+            x if x == hash_u64!("sorted") => boxed!(Self::sorted),
+            x if x == hash_u64!("sort_by") => boxed!(Self::sort_by),
+            x if x == hash_u64!("sorted_by") => boxed!(Self::sorted_by),
             x if x == hash_u64!("reverse") => boxed!(Self::reverse),
+            x if x == hash_u64!("reversed") => boxed!(Self::reversed),
             x if x == hash_u64!("fill") => boxed!(Self::fill),
             x if x == hash_u64!("rep") => boxed!(Self::rep),
             x if x == hash_u64!("push_n") => boxed!(Self::push_n),
