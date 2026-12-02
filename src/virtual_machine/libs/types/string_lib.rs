@@ -29,6 +29,7 @@ string_functions![
     "reverse",
     "rep",
     "chars",
+	"lines",
     "bytes",
     "split",
     "upper",
@@ -172,6 +173,18 @@ impl StringLib {
         if let Value::String(inner) = string {
             return Value::List(TList::new(rc!(RefCell::new(
                 inner.0.chars().map(|x| Value::Char(x)).collect::<Vec<_>>()
+            ))));
+        } else {
+            panic!("Can only use string.chars on strings");
+        }
+    }
+
+    fn lines(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let string = get_args!(args);
+
+        if let Value::String(inner) = string {
+            return Value::List(TList::new(rc!(RefCell::new(
+                inner.0.lines().map(|x| Value::string(x)).collect::<Vec<_>>()
             ))));
         } else {
             panic!("Can only use string.chars on strings");
@@ -566,6 +579,7 @@ impl Library for StringLib {
             x if x == hash_u64!("rep") => boxed!(Self::rep),
             x if x == hash_u64!("bytes") => boxed!(Self::bytes),
             x if x == hash_u64!("chars") => boxed!(Self::chars),
+            x if x == hash_u64!("lines") => boxed!(Self::lines),
             x if x == hash_u64!("split") => boxed!(Self::split),
             x if x == hash_u64!("upper") => boxed!(Self::upper),
             x if x == hash_u64!("lower") => boxed!(Self::lower),

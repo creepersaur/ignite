@@ -1,12 +1,4 @@
 let data = Std::FS::get_file("input").read()
-let colors = "roygbv"
-let chars = data.chars().filter(fn(c) => colors.contains($"{c}"))
-let distance, pos = 0, 0
+let lines = data.lines()
 
-for c in chars {
-	let c_pos, travel = colors.find(c), c_pos - pos
-	distance += travel < 1 ? travel + 6 : travel
-	pos = c_pos
-}
-
-// println($"distance covered = {distance}")
+println(lines)
