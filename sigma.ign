@@ -1,10 +1,8 @@
-enum Operation { ADD, SUB, MUL, DIV }
-
 enum Node {
 	BinaryOp = struct S_BinaryOp {
 		left: number,
 		right: number,
-		op: Operation,
+		op: enum Operation { ADD, SUB, MUL, DIV },
 	},
 }
 

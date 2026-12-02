@@ -142,7 +142,6 @@ impl Parser {
             TokenKind::IMPORT => self.parse_import(),
 
             TokenKind::FN => self.parse_function_def(false, false),
-            TokenKind::ENUM => self.parse_enum(),
             TokenKind::CLASS => self.parse_class_def(),
 
             // Expression-Statements
@@ -497,7 +496,8 @@ impl Parser {
             TokenKind::CONTINUE => self.simple_parse_keyword(Node::ContinueStatement),
             TokenKind::IF => self.parse_if(),
             TokenKind::MATCH => self.parse_match(),
-			TokenKind::STRUCT => self.parse_struct_def(),
+            TokenKind::STRUCT => self.parse_struct_def(),
+            TokenKind::ENUM => self.parse_enum(),
 
             other => Err(format!(
                 "Got unexpected token `{other:?}` while parsing primary."
@@ -1845,9 +1845,15 @@ impl Parser {
 
                 this.expect_and_consume(TokenKind::COLON);
 
-                let field_type = this
-                    .expect_and_consume(TokenKind::Identifier)?
-                    .get_text(&this.source);
+                let field_type = match this.current()?.kind {
+                    TokenKind::STRUCT => this.parse_struct_def()?,
+                    TokenKind::ENUM => this.parse_enum()?,
+                    _ => {
+                        let tok = this.expect_and_consume(TokenKind::Identifier)?;
+                        let text = tok.get_text(&this.source);
+                        Node::Variable(rc!(text))
+                    }
+                };
 
                 fields.push((field_name, field_type));
 

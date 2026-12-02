@@ -411,9 +411,9 @@ impl Compiler {
 
             Node::MatchStatement { expr, branches } => self.compile_match(expr, branches),
 
-            Node::EnumDef { name, items } => self.compile_enum_def(name, items),
+            Node::EnumDef { name, items } => self.compile_enum_def(name, items, true),
 
-            Node::StructDef { name, fields } => self.compile_struct_def(name, fields),
+            Node::StructDef { name, fields } => self.compile_struct_def(name, fields, true),
             Node::StructInit { target, fields } => self.compile_struct_init(target, fields),
 
             Node::ClassDef {
@@ -1412,7 +1412,7 @@ impl Compiler {
         }
     }
 
-    pub fn compile_enum_def(&mut self, name: &String, items: &Vec<(String, Node)>) {
+    pub fn compile_enum_def(&mut self, name: &String, items: &Vec<(String, Node)>, emit: bool) {
         let mut name_vec = vec![];
 
         for (name, value) in items {
@@ -1421,16 +1421,44 @@ impl Compiler {
         }
         self.emit_load_const(Value::string(name.as_str()));
         self.instructions.push(Inst::ENUM(boxed!(name_vec)));
+
+        if emit {
+            self.instructions.push(Inst::DUP);
+        }
         self.emit_store_local(name, false);
     }
 
-    pub fn compile_struct_def(&mut self, name: &String, fields: &Vec<(String, String)>) {
+    pub fn compile_struct_def(&mut self, name: &String, fields: &Vec<(String, Node)>, emit: bool) {
         let mut field_map = HashMap::new();
         for (k, v) in fields {
-            field_map.insert(
-                self.intern(k.as_str()),
-                (v.as_str().into(), k.as_str().into()),
-            );
+            match v {
+                Node::StructDef { name: v, fields } => {
+                    self.compile_struct_def(v, fields, false);
+
+                    field_map.insert(
+                        self.intern(k.as_str()),
+                        (v.as_str().into(), k.as_str().into()),
+                    );
+                }
+
+                Node::EnumDef { name: v, items } => {
+                    self.compile_enum_def(v, items, false);
+
+                    field_map.insert(
+                        self.intern(k.as_str()),
+                        (v.as_str().into(), k.as_str().into()),
+                    );
+                }
+
+                Node::Variable(v) => {
+                    field_map.insert(
+                        self.intern(k.as_str()),
+                        (v.as_str().into(), k.as_str().into()),
+                    );
+                }
+
+                _ => panic!("Unknown node type as struct field definition"),
+            }
         }
 
         self.instructions
@@ -1439,7 +1467,9 @@ impl Compiler {
                 rc!(field_map),
             ))))));
 
-        self.instructions.push(Inst::DUP);
+        if emit {
+            self.instructions.push(Inst::DUP);
+        }
         self.emit_store_local(name, false);
     }
 

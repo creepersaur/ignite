@@ -165,7 +165,7 @@ pub enum Node {
 
     StructDef {
         name: String,
-        fields: Vec<(String, String)>, // (key, type)
+        fields: Vec<(String, Node)>, // (key, type)
     },
 
     StructInit {
