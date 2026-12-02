@@ -1439,6 +1439,7 @@ impl Compiler {
                 rc!(field_map),
             ))))));
 
+        self.instructions.push(Inst::DUP);
         self.emit_store_local(name, false);
     }
 

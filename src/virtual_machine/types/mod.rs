@@ -1,6 +1,6 @@
 pub mod classes;
 pub mod dict;
-pub mod r#enum;
+pub mod r#enums;
 pub mod function;
 pub mod list;
 pub mod string;

@@ -14,8 +14,8 @@ use crate::{
             },
             type_lib::TypeLib,
             types::{
-                TypeValue, dict_lib::DictLib, list_lib::ListLib, string_lib::StringLib,
-                tuple_lib::TupleLib,
+                TypeValue, dict_lib::DictLib, enum_lib::EnumLib, list_lib::ListLib,
+                string_lib::StringLib, tuple_lib::TupleLib,
             },
         },
         modules::Module,
@@ -23,7 +23,7 @@ use crate::{
         types::{
             classes::{class::TClass, class_object::TClassObject},
             dict::TDict,
-            r#enum::TEnum,
+            enums::r#enum::TEnum,
             function::TFunction,
             list::TList,
             string::TString,
@@ -121,6 +121,7 @@ impl VM {
         libs.insert(hash_u64!("list"), boxed!(ListLib));
         libs.insert(hash_u64!("tuple"), boxed!(TupleLib));
         libs.insert(hash_u64!("dict"), boxed!(DictLib));
+        libs.insert(hash_u64!("enum"), boxed!(EnumLib));
 
         // Other types
         libs.insert(hash_u64!("File"), boxed!(FileLib));
@@ -725,7 +726,7 @@ impl VM {
                     let map = name_vec
                         .iter()
                         .rev()
-                        .map(|x| (hash_u64!(x.as_str()), self.pop()))
+                        .map(|x| (hash_u64!(x.as_str()), (rc_str!(x.as_str()), self.pop())))
                         .collect::<HashMap<_, _>>();
 
                     self.stack

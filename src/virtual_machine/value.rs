@@ -14,7 +14,7 @@ use crate::virtual_machine::{
     types::{
         classes::{r#class::TClass, class_object::TClassObject},
         dict::TDict,
-        r#enum::TEnum,
+        enums::{r#enum::TEnum, enum_variant::TEnumVariant},
         function::TFunction,
         list::TList,
         string::TString,
@@ -51,6 +51,7 @@ pub enum Value {
     // Namespaces
     Namespace(Rc<RefCell<TNamespace>>),
     Enum(TEnum),
+    EnumVariant(TEnumVariant),
 
     Range {
         start: Box<Value>,
@@ -89,16 +90,22 @@ impl Value {
             Value::Char(_) => "char",
             Value::String(_) => "string",
             Value::Function(_) => "function",
+            Value::Range { .. } => "range",
+
             Value::List(_) => "list",
             Value::Tuple(_) => "tuple",
             Value::Dict(_) => "dict",
-            Value::Namespace(_) => "namespace",
+
             Value::Class(data) => &*data.borrow().name,
             Value::ClassObject(data) => &data.base.borrow().name,
+
             Value::Enum(_) => "enum",
-            Value::Range { .. } => "range",
+            Value::EnumVariant(v) => &v.base.name,
+
             Value::StructDef(..) => "structdef",
             Value::Struct(data) => &data.base.name,
+
+            Value::Namespace(_) => "namespace",
             Value::Module(_) => "module",
         };
         t.to_owned()
@@ -207,6 +214,7 @@ impl Value {
             Self::Namespace(space) => format!("namespace:{}", space.borrow().name),
 
             Self::Enum(e) => format!("enum:{}", e.name),
+            Self::EnumVariant(v) => format!("{}::{}", v.base.name, v.name),
 
             Self::Range {
                 start,
@@ -303,6 +311,8 @@ impl Value {
                 Value::StructDef(def) => &*def.name == type_hint,
                 Value::Struct(data) => &*data.base.name == type_hint,
 
+                Value::EnumVariant(def) => &*def.base.name == type_hint,
+
                 _ => false,
             },
         }
@@ -316,6 +326,7 @@ impl Value {
             Value::Dict(x) => x.get_member(vm, &member),
             Value::Namespace(x) => x.borrow().get_member(vm, &member),
             Value::Enum(x) => x.get_member(vm, &member),
+            Value::EnumVariant(x) => x.get_member(vm, &member),
             Value::Struct(x) => x.get_member(vm, &member),
             Value::Class(x) => x.borrow().get_member(vm, &member),
             Value::ClassObject(x) => x.get_member(vm, &member),
@@ -350,6 +361,7 @@ impl Value {
             Value::Dict(x) => x.get_member_id(vm, &member),
             Value::Namespace(x) => x.borrow().get_member_id(vm, &member),
             Value::Enum(x) => x.get_member_id(vm, &member),
+            Value::EnumVariant(x) => x.get_member_id(vm, &member),
             Value::Struct(x) => x.get_member_id(vm, &member),
             Value::Class(x) => x.borrow().get_member_id(vm, &member),
             Value::ClassObject(x) => x.get_member_id(vm, &member),
@@ -421,6 +433,10 @@ impl Hash for Value {
             Self::Namespace(space) => space.borrow().hash(state),
 
             Self::Enum(e) => std::ptr::hash(e.values.as_ref(), state),
+            Self::EnumVariant(e) => {
+                e.base.name.hash(state);
+                e.name.hash(state);
+            }
 
             Self::Range {
                 start,

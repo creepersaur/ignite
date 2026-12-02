@@ -143,7 +143,6 @@ impl Parser {
 
             TokenKind::FN => self.parse_function_def(false, false),
             TokenKind::ENUM => self.parse_enum(),
-            TokenKind::STRUCT => self.parse_struct_def(),
             TokenKind::CLASS => self.parse_class_def(),
 
             // Expression-Statements
@@ -498,6 +497,7 @@ impl Parser {
             TokenKind::CONTINUE => self.simple_parse_keyword(Node::ContinueStatement),
             TokenKind::IF => self.parse_if(),
             TokenKind::MATCH => self.parse_match(),
+			TokenKind::STRUCT => self.parse_struct_def(),
 
             other => Err(format!(
                 "Got unexpected token `{other:?}` while parsing primary."
