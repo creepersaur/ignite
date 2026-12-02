@@ -24,6 +24,8 @@ list_functions![
     "push",
     "insert",
     "remove",
+    "filter",
+    "retain",
     "map",
     "map_enumerate",
     "pop",
@@ -138,6 +140,53 @@ impl ListLib {
             }
         } else {
             panic!("Can only use list.map on Lists");
+        }
+    }
+
+    fn filter(vm: &mut VM, args: Vec<Value>) -> Value {
+        let [list, func] = get_args!(args, 2);
+        let mut new_array = vec![];
+
+        if let Value::List(inner) = list {
+            if let Value::Function(f) = func {
+                for i in inner.values.borrow().iter() {
+                    vm.stack.push(i.clone());
+                    vm.call_function(*f.clone(), 1);
+                    vm.run(false, true);
+                    let new_value = vm.pop();
+                    if new_value.is_truthy() {
+						new_array.push(i.clone());
+					}
+                }
+
+                return Value::List(TList::new(rc!(RefCell::new(new_array))));
+            } else {
+                panic!("Expected function in list.filter");
+            }
+        } else {
+            panic!("Can only use list.filter on Lists");
+        }
+    }
+
+    fn retain(vm: &mut VM, args: Vec<Value>) -> Value {
+        let [list, func] = get_args!(args, 2);
+
+        if let Value::List(inner) = list {
+            if let Value::Function(f) = func {
+                inner.values.borrow_mut().retain(|i| {
+					vm.stack.push(i.clone());
+                    vm.call_function(*f.clone(), 1);
+                    vm.run(false, true);
+                    let new_value = vm.pop();
+                    new_value.is_truthy()
+				});
+
+                return Value::NIL;
+            } else {
+                panic!("Expected function in list.filter");
+            }
+        } else {
+            panic!("Can only use list.filter on Lists");
         }
     }
 
@@ -352,6 +401,8 @@ impl Library for ListLib {
             x if x == hash_u64!("push") => boxed!(Self::push),
             x if x == hash_u64!("insert") => boxed!(Self::insert),
             x if x == hash_u64!("remove") => boxed!(Self::remove),
+            x if x == hash_u64!("filter") => boxed!(Self::filter),
+            x if x == hash_u64!("retain") => boxed!(Self::retain),
             x if x == hash_u64!("map") => boxed!(Self::map),
             x if x == hash_u64!("map_enumerate") => boxed!(Self::map_enumerate),
             x if x == hash_u64!("pop") => boxed!(Self::pop),
