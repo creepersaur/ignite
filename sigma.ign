@@ -1,13 +1,33 @@
-enum Node {
-	BinaryOp = struct S_BinaryOp {
-		left: number,
-		right: number,
-		op: enum Operation { ADD, SUB, MUL, DIV },
-	},
+const data = Std::FS::get_file("test_input").read().replace(" ", "").trim()
+println(data)
+// const data = Std::FS::get_file("input").read()
+const lines = data.lines()
+const grid_x, grid_y = lines[0].len(), lines.len()
+
+println($"Grid: ({grid_x}, {grid_y})")
+
+let square_count = 0
+
+for y in 0..grid_y {
+	for x in 0..grid_x {
+		let reach = grid_x - x - y - 1
+
+		for i in 1..reach {
+			square_count += let is_square = number(
+				lines[y][x] == "#" &&
+				lines[y][x + i] == "#" &&
+				lines[y + i][x] == "#" &&
+				lines[y + i][x + i] == "#"
+			)
+
+			if is_square => println(
+				$"({y}, {x})",
+				$"({y}, {x + i})",
+				$"({y + i}, {x})",
+				$"({y + i}, {x + i})"
+			)
+		}
+	}
 }
 
-println(new Node::BinaryOp.value {
-	left: 100,
-	right: 50,
-	op: Operation::ADD
-})
+println($"Number of squares = {square_count}")

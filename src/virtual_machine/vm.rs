@@ -758,7 +758,8 @@ impl VM {
                             }
                         } else {
                             panic!(
-                                "Tried setting unknown field on struct of base {}",
+                                "Tried setting unknown field `{}` on struct of base {}",
+								self.lookup_intern(*name),
                                 base.name
                             );
                         }

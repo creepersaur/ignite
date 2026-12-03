@@ -284,7 +284,7 @@ impl StringLib {
 
     /// replace(old, new) -> string
     fn replace(_vm: &mut VM, args: Vec<Value>) -> Value {
-        let [string, new_val, old_val] = get_args!(args, 3);
+        let [string, old_val, new_val] = get_args!(args, 3);
 
         if let Value::String(inner) = string {
             let old = old_val.to_string(false);
