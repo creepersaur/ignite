@@ -380,10 +380,10 @@ impl ListLib {
     fn sort_by(vm: &mut VM, args: Vec<Value>) -> Value {
         let [list, func] = get_args!(args, 2);
 
-        if let Value::List(inner) = list {
+        if let Value::List(inner) = &list {
             let mut values = inner.values.borrow_mut();
             Self::sort_by_values(vm, &mut values, func, "sort_by");
-            Value::NIL
+            list.clone()
         } else {
             panic!("Can only use list.sort_by on Lists");
         }

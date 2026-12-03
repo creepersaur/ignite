@@ -1657,7 +1657,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                     }
                 }
 
-                _ => panic!("Unimplemented instruction: {current:?}"),
+                _ => panic!("Unimplemented instruction ({}): {current:?}", self.pos),
             }
 
             self.advance();

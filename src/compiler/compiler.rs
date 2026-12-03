@@ -1280,7 +1280,7 @@ impl Compiler {
             self.instructions,
             "break",
             Inst::JUMP(self.instructions.len() as u32),
-            self.instructions.len()
+            loop_start_index
         );
 
         patch_execute!(
