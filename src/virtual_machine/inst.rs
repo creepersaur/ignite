@@ -123,7 +123,7 @@ pub enum Inst {
     RETURN(bool),
 
     // Get iterator (for loop)
-    GET_ITER,
+    GET_ITER(u32),
     FOR_ITER(u32),
 
     // Match statement

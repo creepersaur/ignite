@@ -866,7 +866,8 @@ impl Compiler {
             self.push_scope();
         }
 
-        if body.len() == 1
+        if name.is_none()
+            && body.len() == 1
             && let Node::OutStatement { block_name, value } = &body[0]
             && block_name.is_none()
         {
@@ -1251,7 +1252,7 @@ impl Compiler {
         }
 
         self.compile_node(&*expr);
-        self.instructions.push(Inst::GET_ITER);
+        let _ = patch!(self.instructions, "GET_ITER");
 
         let loop_start_index = self.instructions.len();
 
@@ -1289,6 +1290,13 @@ impl Compiler {
             Inst::JUMP(loop_start_index as u32),
             loop_start_index
         );
+
+		patch_execute!(
+			self.instructions,
+			"GET_ITER",
+			Inst::GET_ITER(self.instructions.len() as u32),
+			loop_start_index - 1
+		);
 
         if requires_scope {
             self.pop_scope();

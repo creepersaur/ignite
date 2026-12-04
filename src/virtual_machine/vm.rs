@@ -51,6 +51,12 @@ pub struct CallFrame {
     module: Rc<RefCell<Module>>,
 }
 
+pub struct IteratorFrame {
+    value: Value,
+    idx: usize,
+    end: usize,
+}
+
 pub struct VM {
     pub pos: usize,
     pub modules: HashMap<Rc<str>, Rc<RefCell<Module>>>,
@@ -62,7 +68,7 @@ pub struct VM {
     pub globals: Rc<RefCell<HashMap<u64, (Value, bool)>>>,
     pub locals: Vec<Rc<RefCell<HashMap<u64, (Value, bool)>>>>,
     pub libraries: HashMap<u64, Box<dyn Library>>,
-    pub iterators: Vec<(Value, usize)>,
+    pub iterators: Vec<IteratorFrame>,
 
     pub intern_table: HashMap<u64, Rc<str>>,
     pub expose_interns: bool,
@@ -1308,7 +1314,10 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                 }
 
                 Inst::JUMP(idx) => {
-                    self.pos = *idx as usize;
+					let target = *idx as usize;
+                    self.iterators.retain(|iter| target < iter.end);
+                    self.pos = target;
+
                     continue;
                 }
                 Inst::JUMP_IF_FALSE(idx) => {
@@ -1519,20 +1528,27 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                     target.set_member_id(self, &id, value);
                 }
 
-                Inst::GET_ITER => {
+                Inst::GET_ITER(end) => {
                     let value = self.pop();
 
                     if let Value::String(s) = &value {
                         let chars: Vec<Value> = s.0.chars().map(|c| Value::Char(c)).collect();
-                        self.iterators
-                            .push((Value::List(TList::new_tuple(rc!(RefCell::new(chars)))), 0)); // or a dedicated variant
+                        self.iterators.push(IteratorFrame {
+                            value: Value::List(TList::new_tuple(rc!(RefCell::new(chars)))),
+                            idx: 0,
+                            end: *end as usize,
+                        }); // or a dedicated variant
                     } else {
-                        self.iterators.push((value, 0));
+                        self.iterators.push(IteratorFrame {
+                            value,
+                            idx: 0,
+                            end: *end as usize,
+                        });
                     }
                 }
                 Inst::FOR_ITER(jump_end) => {
                     let target_idx = self.iterators.len() - 1;
-                    let (value, idx) = &mut self.iterators[target_idx];
+                    let IteratorFrame { value, idx, .. } = &mut self.iterators[target_idx];
 
                     if let Value::List(list) = value {
                         if *idx < list.values.borrow().len() {

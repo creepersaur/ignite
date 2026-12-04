@@ -1,8 +1,7 @@
 use std::{fmt::Debug, rc::Rc};
 
 use crate::{
-    misc::to_index::to_index,
-    virtual_machine::{
+    misc::to_index::{to_bound_index, to_index}, virtual_machine::{
         libs::types::string_lib::{STRING_FUNCTION_IDS, STRING_FUNCTIONS}, traits::member_accessible::IMemberAccessible,
         types::function::TFunction, value::Value, vm::VM,
     },
@@ -61,13 +60,13 @@ impl IMemberAccessible for TString {
             let len = chars.len();
 
             let start_i = if let Value::Number(n) = start.as_ref() {
-                to_index(*n, len)
+                to_bound_index(*n, len)
             } else {
                 0
             };
 
             let end_i = if let Value::Number(n) = end.as_ref() {
-                let i = to_index(*n, len);
+                let i = to_bound_index(*n, len);
                 if *inclusive { i + 1 } else { i }
             } else {
                 len

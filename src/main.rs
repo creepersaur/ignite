@@ -193,5 +193,5 @@ fn bench(vm: &mut VM, coldstart: bool, runs: i32) {
         full_start.elapsed().as_secs_f64()
     );
     println!("(run) total: {:.5}s", total as f64 / 1e9);
-    println!("per run: {:.2} ns", total as f64 / runs as f64);
+    println!("per run: \x1b[33m{:.2} ns\x1b[0m", total as f64 / runs as f64);
 }

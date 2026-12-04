@@ -481,11 +481,10 @@ impl ListLib {
         if let Value::List(inner) = list {
             let mut values = inner.values.borrow_mut();
             values.shuffle(&mut rand::rng());
+			list.clone()
         } else {
             panic!("Can only use list.shuffle on Lists");
         }
-
-        Value::NIL
     }
 }
 

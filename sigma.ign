@@ -1,16 +1,61 @@
-fn ugly(n) {
-	if n == 0 => return 1
-	if n < 0 => n = -n
-	return 1 +
-	(n >= 1000000000) +
-	(n >= 100000000) +
-	(n >= 10000000) +
-	(n >= 1000000) +
-	(n >= 100000) +
-	(n >= 10000) +
-	(n >= 1000) +
-	(n >= 100) +
-	(n >= 10)
+let data = Std::FS::get_file("input").read().trim().lines()
+let inst_count = 0
+let i = 0
+
+for data in data {
+	let characters = ""
+	for c in data {
+		if characters.contains(c) => break
+		if c == "?" {
+			continue
+		}
+		characters += c
+	}
+
+	if characters.len() == 0 {
+		inst_count++
+		// println(++i, "?")
+		continue
+	}
+	if !data.contains("?") {
+		inst_count += characters.len()
+		// println(++i, characters)
+		continue
+	}
+
+	let shortest_inst
+	for i in 0..200 {
+		let inst
+
+		@.outside => loop {
+			let line = data
+			for i in 0..line.len() {
+				if line[i] == "?" {
+					line = line.replace_char(i, characters.random())
+				}
+			}
+
+			for i in 1..line.len() + 1 {
+				inst = line[0..i]
+				if (inst * line.len())[0..line.len()] == line {
+					out.outside
+				}
+			}
+
+			// println(inst)
+		}
+
+		if shortest_inst {
+			if inst.len() < shortest_inst.len() {
+				shortest_inst = inst
+			}
+		} else {
+			shortest_inst = inst
+		}
+	}
+
+	// println(++i, shortest_inst)
+	inst_count += shortest_inst.len()
 }
 
-ugly(12345)
+println("inst_count =", inst_count)

@@ -1,8 +1,7 @@
 use std::{cell::RefCell, fmt::Debug, rc::Rc};
 
 use crate::{
-    misc::to_index::to_index,
-    virtual_machine::{
+    misc::to_index::{to_bound_index, to_index}, virtual_machine::{
         libs::types::{
             list_lib::{LIST_FUNCTION_IDS, LIST_FUNCTIONS},
             tuple_lib::{TUPLE_FUNCTION_IDS, TUPLE_FUNCTIONS},
@@ -63,6 +62,64 @@ impl IMemberAccessible for TList {
             let target_index = to_index(*index, len);
 
             return self.values.borrow()[target_index].clone();
+        }
+
+        if let Value::Range {
+            start,
+            end,
+            step,
+            inclusive,
+        } = member
+        {
+            let values_ref = self.values.borrow();
+            let len = values_ref.len();
+
+            let start_i = match start.as_ref() {
+                Value::Number(n) => to_bound_index(*n, len),
+                _ => 0,
+            };
+
+            let end_i = match end.as_ref() {
+                Value::Number(n) => {
+                    let base = to_bound_index(*n, len);
+                    if *inclusive {
+                        assert!(
+                            base < len,
+                            "OutOfBoundsError: Inclusive end index {base} out of bounds for len {len}"
+                        );
+                        base + 1
+                    } else {
+                        base
+                    }
+                }
+                _ => len,
+            };
+
+            let step_by = match step.as_ref() {
+                Value::Number(n) => {
+                    let s = *n as usize;
+                    assert!(s >= 1, "Range step must be at least 1, got {s}");
+                    s
+                }
+                _ => 1,
+            };
+
+            assert!(
+                start_i <= end_i,
+                "InvalidRange: start index ({start_i}) cannot be greater than end index ({end_i})"
+            );
+
+            let sliced: Vec<Value> = values_ref[start_i..end_i]
+                .iter()
+                .step_by(step_by)
+                .cloned()
+                .collect();
+
+            return if self.is_tuple {
+                Value::Tuple(TList::new_tuple(Rc::new(RefCell::new(sliced))))
+            } else {
+                Value::List(TList::from(sliced))
+            };
         }
 
         if let Value::String(member) = member {

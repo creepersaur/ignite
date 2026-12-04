@@ -1,12 +1,12 @@
 use crate::{
-    get_args,
-    virtual_machine::{
+    get_args, misc::to_index::to_index, virtual_machine::{
         libs::lib::Library,
         types::{list::TList, string::TString},
         value::Value,
         vm::VM,
     },
 };
+use rand::seq::{IteratorRandom, SliceRandom};
 use std::cell::RefCell;
 
 macro_rules! string_functions {
@@ -29,6 +29,7 @@ string_functions![
     "reverse",
     "rep",
     "chars",
+	"random",
     "lines",
     "bytes",
     "split",
@@ -37,7 +38,9 @@ string_functions![
     "trim",
     "ltrim",
     "rtrim",
+    "shuffled",
     "replace",
+    "replace_char",
     "starts_with",
     "ends_with",
     "find",
@@ -182,6 +185,20 @@ impl StringLib {
         }
     }
 
+    fn random(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let string = get_args!(args);
+
+        if let Value::String(inner) = string {
+            if let Some(c) = inner.0.chars().choose(&mut rand::rng()) {
+				Value::Char(c)
+			} else {
+				Value::NIL
+			}
+        } else {
+            panic!("Can only use string.random on strings");
+        }
+    }
+
     fn lines(_vm: &mut VM, args: Vec<Value>) -> Value {
         let string = get_args!(args);
 
@@ -317,6 +334,22 @@ impl StringLib {
         }
     }
 
+    fn shuffled(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let list = get_args!(args);
+
+        if let Value::String(inner) = list {
+            fn shuffle_random(s: &str) -> String {
+                let mut chars: Vec<char> = s.chars().collect();
+                chars.shuffle(&mut rand::rng());
+                chars.into_iter().collect()
+            }
+
+            Value::String(TString::new(shuffle_random(&inner.0)))
+        } else {
+            panic!("Can only use string.shuffled on Lists");
+        }
+    }
+
     // --- Search & Replace ---
 
     /// replace(old, new) -> string
@@ -329,6 +362,40 @@ impl StringLib {
             Value::String(TString::new(inner.0.replace(&*old, &new)))
         } else {
             panic!("Can only use string.replace on strings");
+        }
+    }
+
+    /// replace_char(pos, new) -> string
+    fn replace_char(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let [string, pos, new_char] = get_args!(args, 3);
+
+        if let Value::String(inner) = string {
+            let index = match pos {
+                Value::Number(n) => n,
+                _ => panic!("Can only use string.replace_char with a number index"),
+            };
+
+            let replacement = match new_char {
+                Value::Char(c) => c,
+                Value::String(s) => {
+                    let mut chars = s.0.chars();
+                    match (chars.next(), chars.next()) {
+                        (Some(c), None) => c,
+                        _ => panic!(
+                            "string.replace_char: replacement string must be a single character"
+                        ),
+                    }
+                }
+                _ => panic!("Can only use string.replace_char with a char or single-char string"),
+            };
+
+            let mut chars: Vec<char> = inner.0.chars().collect();
+            let target_index = to_index(index, chars.len());
+            chars[target_index] = replacement;
+
+            Value::String(TString::new(chars.into_iter().collect()))
+        } else {
+            panic!("Can only use string.replace_char on strings");
         }
     }
 
@@ -616,10 +683,12 @@ impl Library for StringLib {
             x if x == hash_u64!("rep") => boxed!(Self::rep),
             x if x == hash_u64!("bytes") => boxed!(Self::bytes),
             x if x == hash_u64!("chars") => boxed!(Self::chars),
+            x if x == hash_u64!("random") => boxed!(Self::random),
             x if x == hash_u64!("lines") => boxed!(Self::lines),
             x if x == hash_u64!("split") => boxed!(Self::split),
             x if x == hash_u64!("upper") => boxed!(Self::upper),
             x if x == hash_u64!("lower") => boxed!(Self::lower),
+            x if x == hash_u64!("shuffled") => boxed!(Self::shuffled),
             x if x == hash_u64!("get") => boxed!(Self::get),
             x if x == hash_u64!("first") => boxed!(Self::first),
             x if x == hash_u64!("last") => boxed!(Self::last),
@@ -629,6 +698,7 @@ impl Library for StringLib {
             x if x == hash_u64!("rtrim") => boxed!(Self::rtrim),
             // Search & Replace
             x if x == hash_u64!("replace") => boxed!(Self::replace),
+            x if x == hash_u64!("replace_char") => boxed!(Self::replace_char),
             x if x == hash_u64!("find") => boxed!(Self::find),
             x if x == hash_u64!("contains") => boxed!(Self::contains),
             x if x == hash_u64!("starts_with") => boxed!(Self::starts_with),
