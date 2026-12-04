@@ -223,7 +223,7 @@ impl DirectoryLib {
                 .borrow()
                 .parent()
                 .expect("Could not get directory parent")
-                .join(new_name.as_str());
+                .join(new_name.as_str(&mut [0; 4]));
 
             fs::rename(directory_data.path.borrow().as_path(), &new_path)
                 .expect("Could not rename directory");
@@ -250,7 +250,7 @@ impl DirectoryLib {
         if directory_data.path.borrow().exists() {
             let new_path = std::env::current_dir()
                 .expect("Failed to get current directory")
-                .join(destination.as_str())
+                .join(destination.as_str(&mut [0; 4]))
                 .join(
                     directory_data
                         .path

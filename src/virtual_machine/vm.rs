@@ -726,11 +726,18 @@ impl VM {
                     let map = name_vec
                         .iter()
                         .rev()
-                        .map(|x| (hash_u64!(x.as_str()), (rc_str!(x.as_str()), self.pop())))
+                        .map(|x| {
+                            (
+                                hash_u64!(x.as_str(&mut [0; 4])),
+                                (rc_str!(x.as_str(&mut [0; 4])), self.pop()),
+                            )
+                        })
                         .collect::<HashMap<_, _>>();
 
-                    self.stack
-                        .push(Value::Enum(TEnum::new(rc_str!(name.as_str()), rc!(map))));
+                    self.stack.push(Value::Enum(TEnum::new(
+                        rc_str!(name.as_str(&mut [0; 4])),
+                        rc!(map),
+                    )));
                 }
                 Inst::STRUCT(field_names) => {
                     let base_value = self.pop();
@@ -759,7 +766,7 @@ impl VM {
                         } else {
                             panic!(
                                 "Tried setting unknown field `{}` on struct of base {}",
-								self.lookup_intern(*name),
+                                self.lookup_intern(*name),
                                 base.name
                             );
                         }
@@ -782,7 +789,7 @@ impl VM {
                     }
 
                     self.stack.push(Value::Class(rc!(RefCell::new(TClass::new(
-                        Rc::from(name.as_str()),
+                        Rc::from(name.as_str(&mut [0; 4])),
                         rc!(RefCell::new(values_map)),
                         rc!(RefCell::new(functions_map)),
                         None,
@@ -805,7 +812,7 @@ impl VM {
                     let constructor = Some(boxed!(self.pop()));
 
                     self.stack.push(Value::Class(rc!(RefCell::new(TClass::new(
-                        rc_str!(name.as_str()),
+                        rc_str!(name.as_str(&mut [0; 4])),
                         rc!(RefCell::new(values_map)),
                         rc!(RefCell::new(functions_map)),
                         constructor,
@@ -882,6 +889,12 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                         match (a, b) {
                             (Value::Number(a), Value::Number(b)) => {
                                 self.stack.push(Value::Number(a + b))
+                            }
+                            (Value::Number(a), Value::Bool(b)) => {
+                                self.stack.push(Value::Number(*a + *b as i32 as f64))
+                            }
+                            (Value::Bool(b), Value::Number(a)) => {
+                                self.stack.push(Value::Number(*a + *b as i32 as f64))
                             }
                             (Value::String(a), Value::String(b)) => self.stack.push(Value::String(
                                 TString::new(format!("{}{}", a.to_string(), b.to_string())),

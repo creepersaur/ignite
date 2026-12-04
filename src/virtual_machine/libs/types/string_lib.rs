@@ -29,7 +29,7 @@ string_functions![
     "reverse",
     "rep",
     "chars",
-	"lines",
+    "lines",
     "bytes",
     "split",
     "upper",
@@ -55,6 +55,9 @@ string_functions![
     "is_empty",
     "is_whitespace",
     "join",
+    "get",
+    "first",
+    "last",
 ];
 
 pub struct StringLib;
@@ -184,7 +187,11 @@ impl StringLib {
 
         if let Value::String(inner) = string {
             return Value::List(TList::new(rc!(RefCell::new(
-                inner.0.lines().map(|x| Value::string(x)).collect::<Vec<_>>()
+                inner
+                    .0
+                    .lines()
+                    .map(|x| Value::string(x))
+                    .collect::<Vec<_>>()
             ))));
         } else {
             panic!("Can only use string.chars on strings");
@@ -245,6 +252,36 @@ impl StringLib {
             Value::String(TString::new(inner.0.to_lowercase()))
         } else {
             panic!("Can only use string.lower on strings");
+        }
+    }
+
+    fn get(vm: &mut VM, args: Vec<Value>) -> Value {
+        let [string, index] = get_args!(args, 2);
+
+        if let Value::String(_) = string {
+            string.get_member(vm, &index)
+        } else {
+            panic!("Can only use string.get on strings");
+        }
+    }
+
+    fn first(vm: &mut VM, args: Vec<Value>) -> Value {
+        let string = get_args!(args);
+
+        if let Value::String(_) = string {
+            string.get_member(vm, &Value::Number(0.0))
+        } else {
+            panic!("Can only use string.first on strings");
+        }
+    }
+
+    fn last(vm: &mut VM, args: Vec<Value>) -> Value {
+        let string = get_args!(args);
+
+        if let Value::String(_) = string {
+            string.get_member(vm, &Value::Number(-1.0))
+        } else {
+            panic!("Can only use string.last on strings");
         }
     }
 
@@ -315,7 +352,7 @@ impl StringLib {
         let [string, sub] = get_args!(args, 2);
 
         if let Value::String(inner) = string {
-            Value::Bool(inner.0.contains(sub.as_str()))
+            Value::Bool(inner.0.contains(sub.as_str(&mut [0; 4])))
         } else if let Value::String(inner) = string {
             Value::Bool(inner.0.contains(sub.as_char()))
         } else {
@@ -583,6 +620,9 @@ impl Library for StringLib {
             x if x == hash_u64!("split") => boxed!(Self::split),
             x if x == hash_u64!("upper") => boxed!(Self::upper),
             x if x == hash_u64!("lower") => boxed!(Self::lower),
+            x if x == hash_u64!("get") => boxed!(Self::get),
+            x if x == hash_u64!("first") => boxed!(Self::first),
+            x if x == hash_u64!("last") => boxed!(Self::last),
             // Trim
             x if x == hash_u64!("trim") => boxed!(Self::trim),
             x if x == hash_u64!("ltrim") => boxed!(Self::ltrim),
@@ -610,7 +650,7 @@ impl Library for StringLib {
             x if x == hash_u64!("is_empty") => boxed!(Self::is_empty),
             x if x == hash_u64!("is_whitespace") => boxed!(Self::is_whitespace),
 
-            _ => return None
+            _ => return None,
         })
     }
 }

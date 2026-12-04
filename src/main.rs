@@ -88,6 +88,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 vm.print_instructions();
             }
 
+            if args.contains(&"no_debug".to_string()) {
+                compiler.finalize_bytecode();
+            }
+
             if args.contains(&"opt".to_string()) {
                 compiler.optimize();
             }

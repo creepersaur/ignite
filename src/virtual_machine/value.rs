@@ -278,11 +278,11 @@ impl Value {
         }
     }
 
-    pub fn as_str(&self) -> &str {
-        if let Value::String(x) = self {
-            &x.0
-        } else {
-            panic!("Cannot convert `{self:?}` to string")
+    pub fn as_str<'a>(&'a self, buf: &'a mut [u8; 4]) -> &'a str {
+        match self {
+            Value::String(x) => &x.0,
+            Value::Char(c) => c.encode_utf8(buf),
+            _ => panic!("Cannot convert `{self:?}` to string"),
         }
     }
 

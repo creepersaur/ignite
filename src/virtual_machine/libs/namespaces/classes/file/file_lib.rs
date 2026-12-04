@@ -152,7 +152,7 @@ impl FileLib {
                 .borrow()
                 .parent()
                 .expect("Could not get file parent")
-                .join(new_name.as_str());
+                .join(new_name.as_str(&mut [0; 4]));
 
             std::fs::rename(file_data.path.borrow().as_path(), &new_path)
                 .expect("Could not rename file");
@@ -173,7 +173,7 @@ impl FileLib {
         if file_data.path.borrow().exists() {
             let new_path = std::env::current_dir()
                 .expect("Failed to get current directory")
-                .join(destination.as_str())
+                .join(destination.as_str(&mut [0; 4]))
                 .join(
                     file_data
                         .path
@@ -199,7 +199,7 @@ impl FileLib {
         let file_data = Self::as_file_data(file, "File.copy() can only be used on Files");
 
         if file_data.path.borrow().exists() {
-            std::fs::copy(file_data.path.borrow().as_path(), new_name.as_str())
+            std::fs::copy(file_data.path.borrow().as_path(), new_name.as_str(&mut [0; 4]))
                 .expect("Could not copy file");
 
             Value::NIL
@@ -296,12 +296,10 @@ impl FileLib {
         let file_data = Self::as_file_data(file, "File.create() can only be used on Files");
 
         if file_data.path.borrow().exists() {
-            return Value::NIL;
+            return Value::Bool(true);
         }
 
-        std::fs::File::create(file_data.path.borrow().as_path()).expect("Could not create file");
-
-        Value::NIL
+        Value::Bool(std::fs::File::create(file_data.path.borrow().as_path()).is_ok())
     }
 
     fn write(_vm: &mut VM, args: Vec<Value>) -> Value {
@@ -311,7 +309,7 @@ impl FileLib {
 
         std::fs::File::open(file_data.path.borrow().as_path())
             .expect("Attempt to write to non-existing file")
-            .write_all(contents.as_str().as_bytes())
+            .write_all(contents.as_str(&mut [0; 4]).as_bytes())
             .expect("Could not write to file");
 
         Value::NIL
@@ -356,7 +354,7 @@ impl FileLib {
                 .append(true)
                 .open(file_data.path.borrow().as_path())
                 .expect("Could not open file for appending")
-                .write_all(contents.as_str().as_bytes())
+                .write_all(contents.as_str(&mut [0; 4]).as_bytes())
                 .expect("Could not append to file");
         } else {
             panic!(

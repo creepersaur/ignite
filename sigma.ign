@@ -1,19 +1,16 @@
-let data = Std::FS::get_file("input").read()
-let lines = data.lines().map(fn(x) => number(x)).sorted()
-
-let counted = []
-let current, count = lines.pop(), 1
-
-while let num = lines.pop() {
-	if (num = current) => count++
-	else {
-		counted.push((current, count))
-		current = num
-		count = 1
-	}
+fn ugly(n) {
+	if n == 0 => return 1
+	if n < 0 => n = -n
+	return 1 +
+	(n >= 1000000000) +
+	(n >= 100000000) +
+	(n >= 10000000) +
+	(n >= 1000000) +
+	(n >= 100000) +
+	(n >= 10000) +
+	(n >= 1000) +
+	(n >= 100) +
+	(n >= 10)
 }
 
-counted.push((current, count))
-counted.sort_by(fn(a, b) => a[1] - b[1]).reverse()
-
-println(counted[0][1] * counted[1][0] * counted[2][0])
+ugly(12345)
