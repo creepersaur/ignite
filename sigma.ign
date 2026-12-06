@@ -1,3 +1,5 @@
-using Std::Math::*
+import * from "position"
 
-println(floor(100.5))
+class Ball {
+	let position: Position
+}

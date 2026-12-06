@@ -1002,7 +1002,34 @@ impl Parser {
                 };
 
                 files.push((path, alias));
-            } else if let TokenKind::Identifier = next.kind {
+            } else if let TokenKind::STAR = next.kind {
+				self.advance()?;
+				self.expect_and_consume(TokenKind::FROM);
+
+                if let Ok(next) = self.current() {
+                    if let TokenKind::StringLiteral(path) = next.kind {
+                        self.advance()?;
+                        self.skip_new_lines();
+
+                        return Ok(Node::Multiple(vec![
+                            Node::ImportStatement {
+                                files: vec![(path, None)],
+                                pop_module: false,
+                            },
+                            Node::UsingStatement {
+                                sequence: vec![],
+                                imports: members,
+                                wildcard: true,
+                            },
+                        ]));
+                    } else {
+                        return Err(format!(
+                            "Expected string literal for file path, got `{:?}`",
+                            next.kind
+                        ));
+                    }
+                }
+			} else if let TokenKind::Identifier = next.kind {
                 let member = self.advance()?.get_text(&self.source);
 
                 let alias = if let Ok(check) = self.check_current(TokenKind::AS)
