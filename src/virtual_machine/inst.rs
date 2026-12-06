@@ -47,6 +47,7 @@ pub enum Inst {
     // Modules
     EXPORT(u64),
     IMPORT(Rc<str>),
+    WILDCARD,
 
     // Collections
     RANGE_INCLUSIVE,
@@ -92,6 +93,10 @@ pub enum Inst {
     SET_LOCAL { id: u64, scope_idx: u16 },
     SET_UPVALUE { id: u64, scope_idx: u16 },
 
+    // Set/Load from local or global
+    LOAD(u64),
+    SET(u64),
+
     PUSH_SCOPE,
     POP_SCOPE,
     LOAD_LOCAL { id: u64, depth: u16 },
@@ -101,9 +106,6 @@ pub enum Inst {
     // UpValues
     MAKE_CLOSURE(Box<ClosureLayout>),
     LOAD_UPVALUE { id: u64, scope_idx: u16 },
-
-    // Load from local or global
-    LOAD(u64),
 
     JUMP(u32),
     JUMP_IF_FALSE(u32),

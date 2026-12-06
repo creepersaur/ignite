@@ -334,8 +334,6 @@ impl Value {
     }
 
     pub fn assert_static(&self, is_static: bool) {
-        println!("{:?}", self);
-
         // `::` is only valid on things that have a static surface
         if is_static
             && !matches!(

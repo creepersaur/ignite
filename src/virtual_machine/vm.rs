@@ -363,6 +363,7 @@ impl VM {
                 Inst::EXPORT(id) => Some(format!("EXPORT({})", self.lookup_intern(*id))),
 
                 Inst::LOAD(id) => Some(format!("LOAD({})", self.lookup_intern(*id))),
+                Inst::SET(id) => Some(format!("SET({})", self.lookup_intern(*id))),
                 Inst::LOAD_LOCAL { id, depth } => Some(format!(
                     "LOAD_LOCAL({}, depth: {})",
                     self.lookup_intern(*id),
@@ -1174,17 +1175,20 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                     self.globals.borrow_mut().insert(*id, (value, true));
                 }
                 Inst::LOAD_GLOBAL(id) => {
-                    self.stack.push(
-                        self.globals
-                            .borrow_mut()
-                            .get(&id)
-                            .expect(&format!(
-                                "Global `{}` doesn't exist.",
-                                self.lookup_intern(*id)
-                            ))
-                            .0
-                            .clone(),
-                    );
+                    let found = self.globals.borrow().get(id).map(|(v, _)| v.clone());
+
+                    let found = found.or_else(|| {
+                        let base = self.call_stack.last().map_or(0, |f| f.scope_base);
+                        self.locals[base..]
+                            .iter()
+                            .rev()
+                            .find_map(|s| s.borrow().get(id).map(|(v, _)| v.clone()))
+                    });
+
+                    match found {
+                        Some(v) => self.stack.push(v),
+                        None => panic!("Global `{}` doesn't exist.", self.lookup_intern(*id)),
+                    }
                 }
 
                 Inst::PUSH_SCOPE => self.locals.push(rc!(RefCell::new(HashMap::new()))),
@@ -1251,6 +1255,31 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                             self.lookup_intern(*name)
                         );
                     }
+                }
+                Inst::SET(id) => {
+                    let new_value = self.pop();
+                    for scope in self.locals.iter().rev() {
+                        if let Some((value, is_const)) = scope.borrow_mut().get_mut(&id) {
+                            if *is_const {
+                                panic!("Cannot set constant `{}`", self.lookup_intern(*id));
+                            }
+                            *value = new_value;
+                            return;
+                        }
+                    }
+
+                    if let Some((value, is_const)) = self.globals.borrow_mut().get_mut(&id) {
+                        if *is_const {
+                            panic!("Cannot set constant global `{}`", self.lookup_intern(*id));
+                        }
+                        *value = new_value;
+                        return;
+                    }
+
+                    panic!(
+                        "Tried setting unknown variable `{}`",
+                        self.lookup_intern(*id)
+                    );
                 }
                 Inst::SET_GLOBAL(id) => {
                     let new_value = self.pop();
@@ -1712,6 +1741,30 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                     } else {
                         panic!("Tried loading unknown module");
                     }
+                }
+                Inst::WILDCARD => {
+                    let target = self.pop();
+
+                    let env = match &target {
+                        Value::Namespace(ns) => ns.borrow().env.clone(),
+                        Value::Module(m) => {
+                            let m = m.borrow();
+                            m.globals
+                                .borrow()
+                                .iter()
+                                .filter(|(id, _)| m.exports.contains(id))
+                                .map(|(id, v)| (*id, v.clone()))
+                                .collect::<HashMap<u64, (Value, bool)>>()
+                        }
+
+                        _ => panic!("Cannot use wildcard import on `{}`", target.get_type()),
+                    };
+
+                    self.locals
+                        .last()
+                        .expect("no local scope")
+                        .borrow_mut()
+                        .extend(env);
                 }
 
                 _ => panic!("Unimplemented instruction ({}): {current:?}", self.pos),

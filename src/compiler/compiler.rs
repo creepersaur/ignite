@@ -164,7 +164,7 @@ impl Compiler {
         }
 
         let id = self.intern(name);
-        self.instructions.push(Inst::LOAD_GLOBAL(id));
+        self.instructions.push(Inst::LOAD(id));
     }
 
     pub fn emit_set_var(&mut self, name: &str) {
@@ -205,7 +205,7 @@ impl Compiler {
         }
 
         let id = self.intern(name);
-        self.instructions.push(Inst::SET_GLOBAL(id));
+        self.instructions.push(Inst::SET(id));
     }
 
     pub fn emit_load_const(&mut self, value: Value) {
@@ -1418,7 +1418,7 @@ impl Compiler {
         &mut self,
         sequence: &Vec<String>,
         imports: &Vec<(String, Option<String>)>,
-        _wildcard: bool,
+        wildcard: bool,
     ) {
         for (index, item) in sequence.iter().enumerate() {
             if index == 0 {
@@ -1428,6 +1428,11 @@ impl Compiler {
                 let id = self.intern(item);
                 self.instructions.push(Inst::GET_PROP_BY_ID(id, false));
             }
+        }
+
+        if wildcard {
+            self.instructions.push(Inst::WILDCARD);
+            return;
         }
 
         if imports.len() > 0 {

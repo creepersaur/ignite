@@ -1,1 +1,3 @@
-assert(false, "error message")
+using Std::Math::*
+
+println(floor(100.5))
