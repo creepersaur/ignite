@@ -4,14 +4,11 @@ use core::panic;
 use std::{collections::HashMap, thread::current};
 
 use crate::{
-    boxed,
-    language::{
+    boxed, language::{
         lexer::Lexer,
         nodes::Node,
         token::{Token, TokenKind},
-    },
-    rc,
-    virtual_machine::libs::types::TypeValue,
+    }, rc, virtual_machine::libs::types::type_lib::TypeValue,
 };
 
 type TokenResult = Result<Token, String>;
@@ -518,9 +515,8 @@ impl Parser {
             "char" => Some(TypeValue::Char),
             "string" => Some(TypeValue::String),
             "dict" => Some(TypeValue::Dict),
-            "function" => Some(TypeValue::Function),
+            // "function" => Some(TypeValue::Function),
             "list" => Some(TypeValue::List),
-            "tuple" => Some(TypeValue::Tuple),
 
             _ => None,
         }
@@ -940,6 +936,7 @@ impl Parser {
             return Ok(Node::MemberAccess {
                 expr: boxed!(expr),
                 member: boxed!(Node::Symbol(member.get_text(&self.source).to_string())),
+				is_static: x.kind == TokenKind::DOUBLECOLON,
             });
         } else if x.kind == TokenKind::LBRACK {
             let member = self.parse_expression()?;
@@ -948,6 +945,7 @@ impl Parser {
             return Ok(Node::MemberAccess {
                 expr: boxed!(expr),
                 member: boxed!(member),
+				is_static: false,
             });
         }
 

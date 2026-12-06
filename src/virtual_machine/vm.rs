@@ -14,8 +14,8 @@ use crate::{
             },
             type_lib::TypeLib,
             types::{
-                TypeValue, dict_lib::DictLib, enum_lib::EnumLib, list_lib::ListLib,
-                string_lib::StringLib, tuple_lib::TupleLib,
+                dict_lib::DictLib, enum_lib::EnumLib, list_lib::ListLib, string_lib::StringLib,
+                tuple_lib::TupleLib, type_lib::TypeValue,
             },
         },
         modules::Module,
@@ -113,6 +113,14 @@ impl VM {
         globals.insert(
             hash_u64!("typeof"),
             (lib_function!("type", "typeof"), false),
+        );
+        globals.insert(
+            hash_u64!("baseof"),
+            (lib_function!("type", "baseof"), false),
+        );
+        globals.insert(
+            hash_u64!("assert"),
+            (lib_function!("type", "assert"), false),
         );
 
         return globals;
@@ -277,6 +285,8 @@ impl VM {
             NativeFunction::Print => IOLib::write_fast(args),
             NativeFunction::Println => IOLib::write_line_fast(args),
             NativeFunction::Typeof => TypeLib::typeof_fast(args),
+            NativeFunction::Baseof => TypeLib::baseof_fast(args),
+            NativeFunction::Assert => TypeLib::assert_fast(args),
 
             _ => panic!("Unknown fast_call function: {func:?}"),
         };
@@ -396,12 +406,14 @@ impl VM {
                         entry, captures
                     ))
                 }
-                Inst::GET_PROP_BY_ID(id) => {
-                    Some(format!("GET_PROP_BY_ID({})", self.lookup_intern(*id)))
-                }
-                Inst::SET_PROP_BY_ID(id) => {
-                    Some(format!("SET_PROP_BY_ID({})", self.lookup_intern(*id)))
-                }
+                Inst::GET_PROP_BY_ID(id, is_static) => Some(format!(
+                    "GET_PROP_BY_ID({}, static: {is_static})",
+                    self.lookup_intern(*id)
+                )),
+                Inst::SET_PROP_BY_ID(id, is_static) => Some(format!(
+                    "SET_PROP_BY_ID({}, static: {is_static})",
+                    self.lookup_intern(*id)
+                )),
                 Inst::STRUCT(fields) => Some(format!(
                     "STRUCT({:?})",
                     fields
@@ -957,6 +969,24 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                         } else if let (Value::Number(a), Value::String(b)) = (a, b) {
                             self.stack
                                 .push(Value::String(TString::new(b.0.repeat(*a as usize))));
+                        } else if let (Value::List(list), Value::Number(count)) = (a, b) {
+                            let values = list.values.borrow();
+                            let repeated: Vec<_> = values
+                                .iter()
+                                .cycle()
+                                .take(values.len() * (*count as usize))
+                                .cloned()
+                                .collect();
+                            self.stack.push(Value::List(repeated.into()));
+                        } else if let (Value::Number(count), Value::List(list)) = (a, b) {
+                            let values = list.values.borrow();
+                            let repeated: Vec<_> = values
+                                .iter()
+                                .cycle()
+                                .take(values.len() * (*count as usize))
+                                .cloned()
+                                .collect();
+                            self.stack.push(Value::List(repeated.into()));
                         } else {
                             panic!("Cannot multiply `{}` with `{}`", a.get_type(), b.get_type());
                         }
@@ -1062,12 +1092,10 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                         (Value::Bool(x), Value::Bool(y)) => x != y,
                         (Value::Char(x), Value::Char(y)) => x != y,
 
-                        (Value::String(x), Value::String(y)) => {
-                            !Rc::ptr_eq(&x.0, &y.0) || *x.0 != *y.0
-                        }
+                        (Value::String(x), Value::String(y)) => *x.0 != *y.0,
 
-                        (Value::Char(x), Value::String(y)) => x.to_string() == *y.0,
-                        (Value::String(y), Value::Char(x)) => x.to_string() == *y.0,
+                        (Value::Char(x), Value::String(y)) => x.to_string() != *y.0,
+                        (Value::String(y), Value::Char(x)) => x.to_string() != *y.0,
 
                         (a, b) => a != b,
                     };
@@ -1314,7 +1342,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                 }
 
                 Inst::JUMP(idx) => {
-					let target = *idx as usize;
+                    let target = *idx as usize;
                     self.iterators.retain(|iter| target < iter.end);
                     self.pos = target;
 
@@ -1501,31 +1529,31 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                     }
                 }
 
-                Inst::GET_PROP => {
+                Inst::GET_PROP(is_static) => {
                     let member = self.pop();
                     let target = self.pop();
 
-                    let value = target.get_member(self, &member);
+                    let value = target.get_member(self, &member, *is_static);
                     self.stack.push(value);
                 }
-                Inst::SET_PROP => {
+                Inst::SET_PROP(is_static) => {
                     let member = self.pop();
                     let mut target = self.pop();
                     let value = self.pop();
 
-                    target.set_member(&member, value);
+                    target.set_member(&member, value, *is_static);
                 }
-                Inst::GET_PROP_BY_ID(id) => {
+                Inst::GET_PROP_BY_ID(id, is_static) => {
                     let target = self.pop();
 
-                    let value = target.get_member_id(self, &id);
+                    let value = target.get_member_id(self, &id, *is_static);
                     self.stack.push(value);
                 }
-                Inst::SET_PROP_BY_ID(id) => {
+                Inst::SET_PROP_BY_ID(id, is_static) => {
                     let mut target = self.pop();
                     let value = self.pop();
 
-                    target.set_member_id(self, &id, value);
+                    target.set_member_id(self, &id, value, *is_static);
                 }
 
                 Inst::GET_ITER(end) => {

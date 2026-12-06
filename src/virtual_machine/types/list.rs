@@ -1,7 +1,8 @@
 use std::{cell::RefCell, fmt::Debug, rc::Rc};
 
 use crate::{
-    misc::to_index::{to_bound_index, to_index}, virtual_machine::{
+    misc::to_index::{to_bound_index, to_index},
+    virtual_machine::{
         libs::types::{
             list_lib::{LIST_FUNCTION_IDS, LIST_FUNCTIONS},
             tuple_lib::{TUPLE_FUNCTION_IDS, TUPLE_FUNCTIONS},
@@ -56,6 +57,28 @@ impl Debug for TList {
 
 // MEMBER ACCESS
 impl IMemberAccessible for TList {
+    fn get_static_member(_vm: &mut VM, member: &Value) -> Value {
+        if let Value::String(name) = member {
+            if LIST_FUNCTIONS.contains(&&*name.0) {
+                return lib_function!("list", name.0.clone());
+            }
+        }
+        panic!(
+            "Cannot get static member `{}` on list",
+            member.to_string(true)
+        );
+    }
+
+    fn get_static_member_id(vm: &mut VM, member: &u64) -> Value {
+        if LIST_FUNCTION_IDS.contains(member) {
+            return lib_function_id!(hash_u64!("list"), *member);
+        }
+        panic!(
+            "Cannot get static member id `{}` on list",
+            vm.lookup_intern(*member)
+        );
+    }
+
     fn get_member(&self, _vm: &mut VM, member: &Value) -> Value {
         if let Value::Number(index) = member {
             let len = self.values.borrow().len();

@@ -72,7 +72,11 @@ impl Compiler {
             if let Inst::DUP = a {
                 if matches!(
                     b,
-                    Inst::SET_GLOBAL(_) | Inst::SET_LOCAL { .. } | Inst::SET_UPVALUE { .. }
+                    Inst::SET_GLOBAL(_)
+                        | Inst::SET_LOCAL { .. }
+                        | Inst::SET_UPVALUE { .. }
+                        | Inst::STORE_GLOBAL(..)
+                        | Inst::STORE_LOCAL { .. }
                 ) && matches!(c, Inst::TRY_POP | Inst::POP)
                 {
                     return Some(b.clone());
@@ -85,13 +89,15 @@ impl Compiler {
         self.replace_numbers_with_const();
     }
 
-    pub fn finalize_bytecode(&mut self) {
-        for inst in self.instructions.iter_mut() {
+	pub fn no_debug(&mut self) {
+		for inst in self.instructions.iter_mut() {
             if matches!(inst, Inst::COMMENT(_)) {
                 *inst = Inst::NOP;
             }
         }
+	}
 
+    pub fn finalize_bytecode(&mut self) {
         self.remove_dead_code();
         self.remove_forward_jumps();
         self.remove_nops();
@@ -138,6 +144,7 @@ impl Compiler {
                 Inst::JUMP_IF_FALSE(target)
                 | Inst::JUMP_IF_TRUE(target)
                 | Inst::JUMP_IF_NOT_NIL(target)
+                | Inst::GET_ITER(target)
                 | Inst::FOR_ITER(target) => {
                     worklist.push(*target as usize);
                     worklist.push(ip + 1);
@@ -162,16 +169,6 @@ impl Compiler {
         }
 
         self.remove_nops();
-
-        self.replace_pattern_2_with(|a, b| {
-            if let Inst::JUMP(_) = a
-                && let Inst::JUMP(last) = b
-            {
-                Some(Inst::JUMP(*last))
-            } else {
-                None
-            }
-        });
     }
 
     pub fn trim_end_pops(&mut self) {
@@ -295,6 +292,7 @@ impl Compiler {
                 | Inst::JUMP_IF_FALSE(target)
                 | Inst::JUMP_IF_TRUE(target)
                 | Inst::JUMP_IF_NOT_NIL(target)
+                | Inst::GET_ITER(target)
                 | Inst::FOR_ITER(target) => {
                     *target = old_to_new[*target as usize] as u32;
                 }
@@ -325,98 +323,46 @@ impl Compiler {
     }
 
     pub fn compress_multiple_pushes(&mut self) {
-        const MIN_COMPRESS_LENGTH: usize = 3;
-
-        let mut i = 0;
-        let mut start = 0;
-        let mut push_length = 0;
-        let mut push_value = None;
-
-        while i < self.instructions.len() {
-            if let Inst::PUSH(x) = &self.instructions[i] {
-                if let Some(y) = &push_value {
-                    if x == y {
-                        push_length += 1;
-                    } else {
-                        start = i;
-                        push_length = 1;
-                        push_value = Some(x.clone());
-                        if push_length >= MIN_COMPRESS_LENGTH {
-                            self.instructions
-                                .insert(i + 1, Inst::DUP_N(push_length as u16 - 1));
-                        }
-                    }
-                } else {
-                    start = i;
-                    push_length = 1;
-                    push_value = Some(x.clone());
-                }
-            } else if let Some(_) = push_value {
-                if push_length >= MIN_COMPRESS_LENGTH {
-                    self.instructions.drain(start + 1..start + push_length);
-                    self.instructions
-                        .insert(start + 1, Inst::DUP_N(push_length as u16 - 1));
-                }
-                push_value = None;
-            }
-
-            i += 1;
-        }
-
-        if let Some(_) = push_value
-            && push_length >= MIN_COMPRESS_LENGTH
-        {
-            self.instructions.drain(start + 1..start + push_length);
-            self.instructions
-                .insert(start + 1, Inst::DUP_N(push_length as u16 - 1));
-        }
+        self.compress_repeated(|a, b| matches!((a, b), (Inst::PUSH(x), Inst::PUSH(y)) if x == y));
     }
 
     pub fn compress_multiple_load_consts(&mut self) {
-        const MIN_COMPRESS_LENGTH: usize = 3;
+        self.compress_repeated(
+            |a, b| matches!((a, b), (Inst::LOAD_CONST(x), Inst::LOAD_CONST(y)) if x == y),
+        );
+    }
+
+    fn compress_repeated(&mut self, is_match: impl Fn(&Inst, &Inst) -> bool) {
+        const MIN: usize = 3;
 
         let mut i = 0;
-        let mut start = 0;
-        let mut push_length = 0;
-        let mut push_value = None;
 
         while i < self.instructions.len() {
-            if let Inst::LOAD_CONST(x) = &self.instructions[i] {
-                if let Some(y) = &push_value {
-                    if x == y {
-                        push_length += 1;
-                    } else {
-                        start = i;
-                        push_length = 1;
-                        push_value = Some(x.clone());
-                        if push_length >= MIN_COMPRESS_LENGTH {
-                            self.instructions
-                                .insert(i + 1, Inst::DUP_N(push_length as u16 - 1));
-                        }
-                    }
-                } else {
-                    start = i;
-                    push_length = 1;
-                    push_value = Some(x.clone());
-                }
-            } else if let Some(_) = push_value {
-                if push_length >= MIN_COMPRESS_LENGTH {
-                    self.instructions.drain(start + 1..start + push_length);
-                    self.instructions
-                        .insert(start + 1, Inst::DUP_N(push_length as u16 - 1));
-                }
-                push_value = None;
+            let start = i;
+            let first = &self.instructions[i];
+
+            if !matches!(first, Inst::PUSH(_) | Inst::LOAD_CONST(_)) {
+                i += 1;
+                continue;
             }
 
             i += 1;
-        }
 
-        if let Some(_) = push_value
-            && push_length >= MIN_COMPRESS_LENGTH
-        {
-            self.instructions.drain(start + 1..start + push_length);
-            self.instructions
-                .insert(start + 1, Inst::DUP_N(push_length as u16 - 1));
+            while i < self.instructions.len()
+                && is_match(&self.instructions[start], &self.instructions[i])
+            {
+                i += 1;
+            }
+
+            let count = i - start;
+
+            if count >= MIN {
+                let dup = Inst::DUP_N((count - 1) as u16);
+
+                self.instructions.splice(start + 1..i, [dup]);
+
+                i = start + 2;
+            }
         }
     }
 
@@ -463,6 +409,7 @@ impl Compiler {
                 | Inst::JUMP_IF_FALSE(t)
                 | Inst::JUMP_IF_TRUE(t)
                 | Inst::JUMP_IF_NOT_NIL(t)
+                | Inst::GET_ITER(t)
                 | Inst::FOR_ITER(t) => {
                     targets.insert(*t as usize);
                 }
@@ -508,9 +455,16 @@ impl Compiler {
                     *id_a == *id_b
                 }
                 (Inst::SET_GLOBAL(id_a), Inst::LOAD_GLOBAL(id_b)) => *id_a == *id_b,
-                (Inst::SET_LOCAL { id: id_a, .. }, Inst::LOAD_LOCAL { id: id_b, .. }) => {
-                    *id_a == *id_b
-                }
+                (
+                    Inst::SET_LOCAL {
+                        id: id_a,
+                        scope_idx: depth_a,
+                    },
+                    Inst::LOAD_LOCAL {
+                        id: id_b,
+                        depth: depth_b,
+                    },
+                ) => *id_a == *id_b && *depth_a == *depth_b,
                 _ => false,
             };
 

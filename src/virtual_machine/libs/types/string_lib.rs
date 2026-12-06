@@ -1,5 +1,7 @@
 use crate::{
-    get_args, misc::to_index::to_index, virtual_machine::{
+    get_args,
+    misc::to_index::to_index,
+    virtual_machine::{
         libs::lib::Library,
         types::{list::TList, string::TString},
         value::Value,
@@ -8,6 +10,7 @@ use crate::{
 };
 use rand::seq::{IteratorRandom, SliceRandom};
 use std::cell::RefCell;
+use std::collections::HashSet;
 
 macro_rules! string_functions {
     ($($name:literal),* $(,)?) => {
@@ -29,15 +32,21 @@ string_functions![
     "reverse",
     "rep",
     "chars",
-	"random",
+    "random",
     "lines",
     "bytes",
     "split",
+    "split_terminator",
     "upper",
     "lower",
+    "remove_whitespace",
     "trim",
     "ltrim",
     "rtrim",
+    "trim_by",
+    "ltrim_by",
+    "rtrim_by",
+    "unique",
     "shuffled",
     "replace",
     "replace_char",
@@ -190,10 +199,10 @@ impl StringLib {
 
         if let Value::String(inner) = string {
             if let Some(c) = inner.0.chars().choose(&mut rand::rng()) {
-				Value::Char(c)
-			} else {
-				Value::NIL
-			}
+                Value::Char(c)
+            } else {
+                Value::NIL
+            }
         } else {
             panic!("Can only use string.random on strings");
         }
@@ -252,6 +261,64 @@ impl StringLib {
         }
     }
 
+    fn split_terminator(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let [string, terminator] = get_args!(args, 2);
+
+        if let Value::String(inner) = string {
+            if let Value::String(value) = terminator {
+                Value::List(TList::new(rc!(RefCell::new(
+                    inner
+                        .0
+                        .split_terminator(&*value.0)
+                        .map(|x: &str| Value::String(TString::from_str(x)))
+                        .collect::<Vec<_>>()
+                ))))
+            } else if let Value::Char(c) = terminator {
+                Value::List(TList::new(rc!(RefCell::new(
+                    inner
+                        .0
+                        .split_terminator(c)
+                        .map(|x: &str| Value::String(TString::from_str(x)))
+                        .collect::<Vec<_>>()
+                ))))
+            } else if let Value::List(list) = terminator {
+                let borrowed = list.values.borrow();
+                let mut bufs = Vec::with_capacity(borrowed.len());
+                let mut pats = Vec::with_capacity(borrowed.len());
+
+                for val in borrowed.iter() {
+                    let mut buf = [0; 4];
+                    let s = val.as_str(&mut buf).to_owned();
+                    bufs.push(s);
+                }
+                for s in &bufs {
+                    pats.push(s.as_str());
+                }
+
+                let mut pieces = vec![&*inner.0];
+                for pat in pats {
+                    pieces = pieces
+                        .into_iter()
+                        .flat_map(|piece| piece.split_terminator(pat))
+                        .collect();
+                }
+
+                Value::List(TList::new(rc!(RefCell::new(
+                    pieces
+                        .into_iter()
+                        .map(|x| Value::String(TString::from_str(x)))
+                        .collect::<Vec<_>>()
+                ))))
+            } else {
+                panic!(
+                    "Can only split_terminator() a string value with a string, char, or list separator"
+                )
+            }
+        } else {
+            panic!("Can only use string.split_terminator on strings")
+        }
+    }
+
     fn upper(_vm: &mut VM, args: Vec<Value>) -> Value {
         let string = get_args!(args);
 
@@ -276,7 +343,7 @@ impl StringLib {
         let [string, index] = get_args!(args, 2);
 
         if let Value::String(_) = string {
-            string.get_member(vm, &index)
+            string.get_member(vm, &index, false)
         } else {
             panic!("Can only use string.get on strings");
         }
@@ -286,7 +353,7 @@ impl StringLib {
         let string = get_args!(args);
 
         if let Value::String(_) = string {
-            string.get_member(vm, &Value::Number(0.0))
+            string.get_member(vm, &Value::Number(0.0), false)
         } else {
             panic!("Can only use string.first on strings");
         }
@@ -296,13 +363,30 @@ impl StringLib {
         let string = get_args!(args);
 
         if let Value::String(_) = string {
-            string.get_member(vm, &Value::Number(-1.0))
+            string.get_member(vm, &Value::Number(-1.0), false)
         } else {
             panic!("Can only use string.last on strings");
         }
     }
 
     // --- Trim ---
+
+    /// remove_whitespace() -> string  (strips all whitespace, including \r and \n)
+    fn remove_whitespace(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let string = get_args!(args);
+
+        if let Value::String(inner) = string {
+            Value::String(TString::new(
+                inner
+                    .0
+                    .chars()
+                    .filter(|c| !c.is_whitespace())
+                    .collect::<String>(),
+            ))
+        } else {
+            panic!("Can only use string.remove_whitespace on strings");
+        }
+    }
 
     fn trim(_vm: &mut VM, args: Vec<Value>) -> Value {
         let string = get_args!(args);
@@ -331,6 +415,82 @@ impl StringLib {
             Value::String(TString::new(inner.0.trim_end().to_string()))
         } else {
             panic!("Can only use string.rtrim on strings");
+        }
+    }
+
+    fn trim_by(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let [string, chars] = get_args!(args, 2);
+
+        if let Value::String(inner) = string {
+            match chars {
+                Value::String(chars) => Value::String(TString::new(
+                    inner.0.trim_matches(|c| chars.0.contains(c)).to_string(),
+                )),
+                Value::Char(c) => Value::String(TString::new(inner.0.trim_matches(c).to_string())),
+                _ => panic!("string.trim_by: expected a string or char"),
+            }
+        } else {
+            panic!("Can only use string.trim_by on strings");
+        }
+    }
+
+    fn ltrim_by(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let [string, chars] = get_args!(args, 2);
+
+        if let Value::String(inner) = string {
+            match chars {
+                Value::String(chars) => Value::String(TString::new(
+                    inner
+                        .0
+                        .trim_start_matches(|c| chars.0.contains(c))
+                        .to_string(),
+                )),
+                Value::Char(c) => {
+                    Value::String(TString::new(inner.0.trim_start_matches(c).to_string()))
+                }
+                _ => panic!("string.ltrim_by: expected a string or char"),
+            }
+        } else {
+            panic!("Can only use string.ltrim_by on strings");
+        }
+    }
+
+    fn rtrim_by(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let [string, chars] = get_args!(args, 2);
+
+        if let Value::String(inner) = string {
+            match chars {
+                Value::String(chars) => Value::String(TString::new(
+                    inner
+                        .0
+                        .trim_end_matches(|c| chars.0.contains(c))
+                        .to_string(),
+                )),
+                Value::Char(c) => {
+                    Value::String(TString::new(inner.0.trim_end_matches(c).to_string()))
+                }
+                _ => panic!("string.rtrim_by: expected a string or char"),
+            }
+        } else {
+            panic!("Can only use string.rtrim_by on strings");
+        }
+    }
+
+    fn unique(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let string = get_args!(args);
+
+        if let Value::String(inner) = string {
+            let mut seen = HashSet::new();
+
+            Value::String(TString::new(
+                inner
+                    .0
+                    .chars()
+                    .filter(|c| seen.insert(*c))
+                    .collect::<String>(),
+            ))
+        } else {
+            panic!("Can only use string.unique on strings");
         }
     }
 
@@ -686,16 +846,22 @@ impl Library for StringLib {
             x if x == hash_u64!("random") => boxed!(Self::random),
             x if x == hash_u64!("lines") => boxed!(Self::lines),
             x if x == hash_u64!("split") => boxed!(Self::split),
+            x if x == hash_u64!("split_terminator") => boxed!(Self::split_terminator),
             x if x == hash_u64!("upper") => boxed!(Self::upper),
             x if x == hash_u64!("lower") => boxed!(Self::lower),
+            x if x == hash_u64!("unique") => boxed!(Self::unique),
             x if x == hash_u64!("shuffled") => boxed!(Self::shuffled),
             x if x == hash_u64!("get") => boxed!(Self::get),
             x if x == hash_u64!("first") => boxed!(Self::first),
             x if x == hash_u64!("last") => boxed!(Self::last),
             // Trim
+            x if x == hash_u64!("remove_whitespace") => boxed!(Self::remove_whitespace),
             x if x == hash_u64!("trim") => boxed!(Self::trim),
             x if x == hash_u64!("ltrim") => boxed!(Self::ltrim),
             x if x == hash_u64!("rtrim") => boxed!(Self::rtrim),
+            x if x == hash_u64!("trim_by") => boxed!(Self::trim_by),
+            x if x == hash_u64!("ltrim_by") => boxed!(Self::ltrim_by),
+            x if x == hash_u64!("rtrim_by") => boxed!(Self::rtrim_by),
             // Search & Replace
             x if x == hash_u64!("replace") => boxed!(Self::replace),
             x if x == hash_u64!("replace_char") => boxed!(Self::replace_char),

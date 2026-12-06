@@ -223,28 +223,28 @@ impl Compiler {
             .push(Inst::LOAD_CONST(self.constants.len() as u32 - 1));
     }
 
-    fn emit_get_prop(&mut self, member: &Node) {
+    fn emit_get_prop(&mut self, member: &Node, is_static: bool) {
         match member {
             Node::Symbol(name) => {
                 let id = self.intern(name);
-                self.instructions.push(Inst::GET_PROP_BY_ID(id));
+                self.instructions.push(Inst::GET_PROP_BY_ID(id, is_static));
             }
             _ => {
                 self.compile_node(member);
-                self.instructions.push(Inst::GET_PROP);
+                self.instructions.push(Inst::GET_PROP(is_static));
             }
         }
     }
 
-    fn emit_set_prop(&mut self, member: &Node) {
+    fn emit_set_prop(&mut self, member: &Node, is_static: bool) {
         match member {
             Node::Symbol(name) => {
                 let id = self.intern(name);
-                self.instructions.push(Inst::SET_PROP_BY_ID(id));
+                self.instructions.push(Inst::SET_PROP_BY_ID(id, is_static));
             }
             _ => {
                 self.compile_node(member);
-                self.instructions.push(Inst::SET_PROP);
+                self.instructions.push(Inst::SET_PROP(is_static));
             }
         }
     }
@@ -332,7 +332,11 @@ impl Compiler {
 
             Node::SetVariable { target, value } => self.compile_set_variable(true, target, value),
 
-            Node::MemberAccess { expr, member } => self.compile_member_access(expr, member),
+            Node::MemberAccess {
+                expr,
+                member,
+                is_static,
+            } => self.compile_member_access(expr, member, *is_static),
 
             Node::ShorthandAssignment {
                 token,
@@ -643,9 +647,14 @@ impl Compiler {
                     }
                 }
                 self.emit_set_var(x.as_str());
-            } else if let Node::MemberAccess { expr, member } = &**target {
+            } else if let Node::MemberAccess {
+                expr,
+                member,
+                is_static,
+            } = &**target
+            {
                 self.compile_node(&**expr);
-                self.emit_get_prop(member);
+                self.emit_get_prop(member, *is_static);
                 if !is_prefix {
                     if is_expr {
                         self.instructions.push(Inst::DUP);
@@ -660,7 +669,7 @@ impl Compiler {
                     }
                 }
                 self.compile_node(&**expr);
-                self.emit_set_prop(member);
+                self.emit_set_prop(member, *is_static);
             } else {
                 panic!("Cannot set equal a value to `{:?}`", **target);
             }
@@ -697,6 +706,11 @@ impl Compiler {
         } else {
             None
         };
+        let or_jump = if matches!(op, TokenKind::OR) {
+            Some((patch!(self.instructions), patch!(self.instructions)))
+        } else {
+            None
+        };
         self.compile_node(&**right);
 
         self.instructions.push(match op {
@@ -727,6 +741,12 @@ impl Compiler {
             let end = self.instructions.len();
             patch_execute!(self.instructions, dup, Inst::DUP);
             patch_execute!(self.instructions, jump, Inst::JUMP_IF_FALSE(end as u32));
+        }
+
+        if let Some((dup, jump)) = or_jump {
+            let end = self.instructions.len();
+            patch_execute!(self.instructions, dup, Inst::DUP);
+            patch_execute!(self.instructions, jump, Inst::JUMP_IF_TRUE(end as u32));
         }
     }
 
@@ -937,9 +957,9 @@ impl Compiler {
         }
     }
 
-    pub fn compile_member_access(&mut self, expr: &Box<Node>, member: &Box<Node>) {
+    pub fn compile_member_access(&mut self, expr: &Box<Node>, member: &Box<Node>, is_static: bool) {
         self.compile_node(&**expr);
-        self.emit_get_prop(member);
+        self.emit_get_prop(member, is_static);
     }
 
     pub fn compile_function_call(&mut self, target: &Box<Node>, args: &Vec<Node>) {
@@ -1039,13 +1059,18 @@ impl Compiler {
                 self.instructions.push(Inst::DUP);
             }
             self.emit_set_var(x.as_str());
-        } else if let Node::MemberAccess { expr, member } = &**target {
+        } else if let Node::MemberAccess {
+            expr,
+            member,
+            is_static,
+        } = &**target
+        {
             self.compile_node(&**value);
             if is_expr {
                 self.instructions.push(Inst::DUP);
             }
             self.compile_node(&**expr);
-            self.emit_set_prop(member);
+            self.emit_set_prop(member, *is_static);
         } else {
             panic!("Cannot set equal a value to `{:?}`", **target);
         }
@@ -1080,9 +1105,14 @@ impl Compiler {
                 self.instructions.push(Inst::DUP);
             }
             self.emit_set_var(x.as_str());
-        } else if let Node::MemberAccess { expr, member } = &**target {
+        } else if let Node::MemberAccess {
+            expr,
+            member,
+            is_static,
+        } = &**target
+        {
             self.compile_node(&**expr);
-            self.emit_get_prop(member); // LOAD expr.member
+            self.emit_get_prop(member, *is_static); // LOAD expr.member
             self.compile_node(&**value); // LOAD 1
             self.instructions.push(operator_inst); // ADD
 
@@ -1090,7 +1120,7 @@ impl Compiler {
                 self.instructions.push(Inst::DUP)
             }
             self.compile_node(&**expr);
-            self.emit_set_prop(member); // SET expr.member
+            self.emit_set_prop(member, *is_static); // SET expr.member
         } else {
             panic!("Cannot set equal a value to `{:?}`", **target);
         }
@@ -1291,12 +1321,12 @@ impl Compiler {
             loop_start_index
         );
 
-		patch_execute!(
-			self.instructions,
-			"GET_ITER",
-			Inst::GET_ITER(self.instructions.len() as u32),
-			loop_start_index - 1
-		);
+        patch_execute!(
+            self.instructions,
+            "GET_ITER",
+            Inst::GET_ITER(self.instructions.len() as u32),
+            loop_start_index - 1
+        );
 
         if requires_scope {
             self.pop_scope();
@@ -1396,7 +1426,7 @@ impl Compiler {
                 self.instructions.push(Inst::LOAD(id));
             } else {
                 let id = self.intern(item);
-                self.instructions.push(Inst::GET_PROP_BY_ID(id));
+                self.instructions.push(Inst::GET_PROP_BY_ID(id, false));
             }
         }
 
@@ -1407,7 +1437,7 @@ impl Compiler {
                 }
 
                 let id = self.intern(item);
-                self.instructions.push(Inst::GET_PROP_BY_ID(id));
+                self.instructions.push(Inst::GET_PROP_BY_ID(id, false));
 
                 if let Some(alias) = alias {
                     self.emit_store_local(alias, false);

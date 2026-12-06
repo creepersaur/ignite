@@ -1,6 +1,11 @@
 use crate::{
     get_args,
-    virtual_machine::{libs::lib::Library, types::string::TString, value::Value, vm::VM},
+    virtual_machine::{
+        libs::{lib::Library, types::type_lib::TypeValue},
+        types::string::TString,
+        value::Value,
+        vm::VM,
+    },
 };
 
 pub struct TypeLib;
@@ -16,6 +21,58 @@ impl TypeLib {
         let value = get_args!(args);
 
         Value::String(TString::new(value.get_type()))
+    }
+
+    pub fn baseof(_vm: &mut VM, args: Vec<Value>) -> Value {
+        Self::baseof_fast(&args)
+    }
+
+    pub fn assert(_vm: &mut VM, args: Vec<Value>) -> Value {
+        Self::assert_fast(&args)
+    }
+
+    pub fn baseof_fast(args: &[Value]) -> Value {
+        let value = get_args!(args);
+
+        match value {
+            Value::Number(_) => Value::Type(TypeValue::Number),
+            Value::Bool(_) => Value::Type(TypeValue::Bool),
+            Value::Char(_) => Value::Type(TypeValue::Char),
+            Value::String(_) => Value::Type(TypeValue::String),
+            Value::List(_) => Value::Type(TypeValue::List),
+            Value::Dict(_) => Value::Type(TypeValue::Dict),
+            Value::Tuple(_) => Value::Type(TypeValue::Tuple),
+            Value::Function(_) => Value::Type(TypeValue::Function),
+
+            Value::ClassObject(x) => Value::Class(x.base.clone()),
+            Value::Struct(x) => Value::StructDef(x.base.clone()),
+            Value::EnumVariant(x) => Value::Enum(x.base.clone()),
+
+            Value::Type(x) => Value::Type(*x),
+            _ => panic!("Could not get baseof type {value:?}"),
+        }
+    }
+
+    pub fn assert_fast(args: &[Value]) -> Value {
+        #[inline]
+        fn get_arg(args: &[Value], index: usize) -> Option<&Value> {
+            args.len().checked_sub(1 + index).and_then(|i| args.get(i))
+        }
+
+        let Some(value) = get_arg(args, 0) else {
+            panic!("Error (Assert): bad argument #1 to 'assert' (value expected)");
+        };
+
+        if !value.is_truthy() {
+            let mut buf = [0u8; 24];
+            let msg = match get_arg(args, 1) {
+                Some(m) if !matches!(m, Value::NIL) => m.as_str(&mut buf),
+                _ => "assertion failed!",
+            };
+            panic!("Error (Assert): {msg}");
+        }
+
+        value.clone()
     }
 
     // TYPES
@@ -84,6 +141,8 @@ impl Library for TypeLib {
     fn get_function(&self, name: u64) -> Option<Box<dyn Fn(&mut VM, Vec<Value>) -> Value>> {
         Some(match name {
             name if hash_u64!("typeof") == name => boxed!(Self::r#typeof),
+            name if hash_u64!("baseof") == name => boxed!(Self::baseof),
+            name if hash_u64!("assert") == name => boxed!(Self::assert),
 
             name if hash_u64!("string") == name => boxed!(Self::r#string),
             name if hash_u64!("number") == name => boxed!(Self::r#number),

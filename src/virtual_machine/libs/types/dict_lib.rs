@@ -18,8 +18,20 @@ macro_rules! dict_functions {
 }
 
 dict_functions![
-    "len", "items", "keys", "values", "get", "insert", "remove", "clear", "append", "concat",
-    "count", "map",
+    "len",
+    "items",
+    "keys",
+    "values",
+    "get",
+    "insert",
+    "remove",
+    "clear",
+    "append",
+    "concat",
+    "count",
+    "map",
+    "contains",
+    "contains_key",
 ];
 
 pub struct DictLib;
@@ -229,6 +241,26 @@ impl DictLib {
             panic!("Can only use dict.count on Dicts");
         }
     }
+
+    fn contains(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let [dict, item] = get_args!(args, 2);
+
+        if let Value::Dict(inner) = dict {
+            Value::Bool(inner.values.borrow().values().any(|x| x == &item))
+        } else {
+            panic!("Can only use dict.contains on Dicts");
+        }
+    }
+
+    fn contains_key(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let [dict, key] = get_args!(args, 2);
+
+        if let Value::Dict(inner) = dict {
+            Value::Bool(inner.values.borrow().contains_key(&key))
+        } else {
+            panic!("Can only use dict.contains_key on Dicts");
+        }
+    }
 }
 
 // LIBRARY
@@ -252,8 +284,10 @@ impl Library for DictLib {
             x if x == hash_u64!("concat") => boxed!(Self::concat),
             x if x == hash_u64!("copy") => boxed!(Self::copy),
             x if x == hash_u64!("count") => boxed!(Self::count),
+            x if x == hash_u64!("contains") => boxed!(Self::contains),
+            x if x == hash_u64!("contains_key") => boxed!(Self::contains_key),
 
-            _ => return None
+            _ => return None,
         })
     }
 }

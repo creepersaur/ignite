@@ -32,6 +32,16 @@ impl Debug for TDict {
 
 // MEMBER ACCESS
 impl IMemberAccessible for TDict {
+    fn get_static_member_id(vm: &mut VM, member: &u64) -> Value {
+        if DICT_FUNCTION_IDS.contains(member) {
+            return lib_function_id!(hash_u64!("dict"), *member);
+        }
+        panic!(
+            "Cannot get static member id `{}` on dict",
+            vm.lookup_intern(*member)
+        );
+    }
+
     fn get_member(&self, _vm: &mut VM, member: &Value) -> Value {
         if let Some(x) = self.values.borrow().get(member) {
             return x.clone();

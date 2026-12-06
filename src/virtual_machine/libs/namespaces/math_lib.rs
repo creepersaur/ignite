@@ -1,6 +1,5 @@
 use crate::{
-    get_args,
-    virtual_machine::{libs::lib::Library, value::Value, vm::VM},
+    get_args, virtual_machine::{libs::lib::Library, types::string::TString, value::Value, vm::VM},
 };
 
 pub struct MathLib;
@@ -330,6 +329,116 @@ impl MathLib {
         );
         Value::Number((x2 - x1).hypot(y2 - y1))
     }
+
+    // Base conversion helpers
+    fn int_val(v: &Value, fn_name: &str) -> i64 {
+        Self::num(v, fn_name) as i64
+    }
+
+    fn str_val<'a>(v: &'a Value, fn_name: &str) -> &'a str {
+        match v {
+            Value::String(s) => &*s.0,
+            _ => panic!("math.{fn_name} expects a string"),
+        }
+    }
+
+    fn format_radix(n: i64, radix: u32) -> String {
+        if n < 0 {
+            // Format magnitude for negative values; adjust if you prefer two's complement
+            let mag = n.unsigned_abs();
+            let digits = Self::format_u64_radix(mag, radix);
+            format!("-{digits}")
+        } else {
+            Self::format_u64_radix(n as u64, radix)
+        }
+    }
+
+    fn format_u64_radix(mut n: u64, radix: u32) -> String {
+        if n == 0 {
+            return "0".to_string();
+        }
+        let base = radix as u64;
+        let mut buf = Vec::new();
+        while n > 0 {
+            let rem = (n % base) as u8;
+            let ch = if rem < 10 {
+                (b'0' + rem) as char
+            } else {
+                (b'a' + (rem - 10)) as char
+            };
+            buf.push(ch);
+            n /= base;
+        }
+        buf.into_iter().rev().collect()
+    }
+
+    fn parse_radix(s: &str, radix: u32, prefixes: &[&str], fn_name: &str) -> f64 {
+        let trimmed = s.trim();
+        let (neg, rest) = if let Some(stripped) = trimmed.strip_prefix('-') {
+            (true, stripped)
+        } else if let Some(stripped) = trimmed.strip_prefix('+') {
+            (false, stripped)
+        } else {
+            (false, trimmed)
+        };
+
+        let mut body = rest;
+        for prefix in prefixes {
+            if let Some(stripped) = body.strip_prefix(prefix) {
+                body = stripped;
+                break;
+            }
+        }
+
+        let parsed = i64::from_str_radix(body, radix)
+            .unwrap_or_else(|e| panic!("math.{fn_name} invalid input '{s}': {e}"));
+        let signed = if neg { -parsed } else { parsed };
+        signed as f64
+    }
+
+    // Number -> String (binary, octal, decimal, hex)
+    fn to_bin(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let x = get_args!(args);
+        let s = Self::format_radix(Self::int_val(&x, "to_bin"), 2);
+        Value::String(TString::from_str(&s))
+    }
+    fn to_oct(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let x = get_args!(args);
+        let s = Self::format_radix(Self::int_val(&x, "to_oct"), 8);
+        Value::String(TString::from_str(&s))
+    }
+    fn to_dec(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let x = get_args!(args);
+        let s = Self::format_radix(Self::int_val(&x, "to_dec"), 10);
+        Value::String(TString::from_str(&s))
+    }
+    fn to_hex(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let x = get_args!(args);
+        let s = Self::format_radix(Self::int_val(&x, "to_hex"), 16);
+        Value::String(TString::from_str(&s))
+    }
+
+    // String -> Number (binary, octal, decimal, hex)
+    fn from_bin(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let x = get_args!(args);
+        let s = Self::str_val(&x, "from_bin");
+        Value::Number(Self::parse_radix(s, 2, &["0b", "0B"], "from_bin"))
+    }
+    fn from_oct(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let x = get_args!(args);
+        let s = Self::str_val(&x, "from_oct");
+        Value::Number(Self::parse_radix(s, 8, &["0o", "0O"], "from_oct"))
+    }
+    fn from_dec(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let x = get_args!(args);
+        let s = Self::str_val(&x, "from_dec");
+        Value::Number(Self::parse_radix(s, 10, &[], "from_dec"))
+    }
+    fn from_hex(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let x = get_args!(args);
+        let s = Self::str_val(&x, "from_hex");
+        Value::Number(Self::parse_radix(s, 16, &["0x", "0X"], "from_hex"))
+    }
 }
 
 // LIBRARY
@@ -409,8 +518,17 @@ impl Library for MathLib {
             x if x == hash_u64!("snap") => boxed!(Self::snap),
             x if x == hash_u64!("ping_pong") => boxed!(Self::ping_pong),
             x if x == hash_u64!("dist") => boxed!(Self::dist),
+            // Base conversion
+            x if x == hash_u64!("to_bin") => boxed!(Self::to_bin),
+            x if x == hash_u64!("to_oct") => boxed!(Self::to_oct),
+            x if x == hash_u64!("to_dec") => boxed!(Self::to_dec),
+            x if x == hash_u64!("to_hex") => boxed!(Self::to_hex),
+            x if x == hash_u64!("from_bin") => boxed!(Self::from_bin),
+            x if x == hash_u64!("from_oct") => boxed!(Self::from_oct),
+            x if x == hash_u64!("from_dec") => boxed!(Self::from_dec),
+            x if x == hash_u64!("from_hex") => boxed!(Self::from_hex),
 
-            _ => return None
+            _ => return None,
         })
     }
 }

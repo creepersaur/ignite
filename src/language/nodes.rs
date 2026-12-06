@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use crate::{language::token::TokenKind, virtual_machine::libs::types::TypeValue};
+use crate::{language::token::TokenKind, virtual_machine::libs::types::type_lib::TypeValue};
 
 #[allow(unused)]
 #[derive(Debug, Clone)]
@@ -68,6 +68,7 @@ pub enum Node {
     MemberAccess {
         expr: Box<Node>,
         member: Box<Node>,
+		is_static: bool,
     },
 
     // STATEMENTS

@@ -1,0 +1,4 @@
+export struct Position {
+	x: number,
+	y: number
+}

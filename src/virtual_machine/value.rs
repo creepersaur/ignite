@@ -7,7 +7,7 @@ use std::{
 };
 
 use crate::virtual_machine::{
-    libs::types::TypeValue,
+    libs::types::type_lib::TypeValue,
     modules::Module,
     namespaces::namespace::TNamespace,
     traits::member_accessible::IMemberAccessible,
@@ -278,10 +278,25 @@ impl Value {
         }
     }
 
-    pub fn as_str<'a>(&'a self, buf: &'a mut [u8; 4]) -> &'a str {
+    pub fn as_str<'a>(&'a self, buf: &'a mut [u8]) -> &'a str {
         match self {
+			Value::NIL => "nil",
             Value::String(x) => &x.0,
             Value::Char(c) => c.encode_utf8(buf),
+            Value::Number(n) => {
+                let mut buffer = ryu::Buffer::new();
+                let s = buffer.format(*n);
+                buf[..s.len()].copy_from_slice(s.as_bytes());
+                core::str::from_utf8(&buf[..s.len()]).unwrap()
+            }
+            Value::Bool(b) => {
+                if *b {
+                    "true"
+                } else {
+                    "false"
+                }
+            }
+
             _ => panic!("Cannot convert `{self:?}` to string"),
         }
     }
@@ -318,7 +333,35 @@ impl Value {
         }
     }
 
-    pub fn get_member(&self, vm: &mut VM, member: &Value) -> Value {
+    pub fn assert_static(&self, is_static: bool) {
+        println!("{:?}", self);
+
+        // `::` is only valid on things that have a static surface
+        if is_static
+            && !matches!(
+                self,
+                Value::Type(_)
+                    | Value::Class(_)
+                    | Value::Enum(_)
+                    | Value::Namespace(_)
+                    | Value::Module(_)
+            )
+        {
+            panic!("Cannot use `::` on `{}`; use `.` instead", self.get_type());
+        }
+
+        // and `.` on a bare type is an error: `string.rep` should be `string::rep`
+        if !is_static && matches!(self, Value::Type(_)) {
+            panic!(
+                "Cannot use `.` on type `{}`; use `::` instead",
+                self.get_type()
+            );
+        }
+    }
+
+    pub fn get_member(&self, vm: &mut VM, member: &Value, is_static: bool) -> Value {
+        self.assert_static(is_static);
+
         match self {
             Value::String(x) => x.get_member(vm, &member),
             Value::List(x) => x.get_member(vm, &member),
@@ -331,12 +374,15 @@ impl Value {
             Value::Class(x) => x.borrow().get_member(vm, &member),
             Value::ClassObject(x) => x.get_member(vm, &member),
             Value::Module(x) => x.borrow().get_member(vm, &member),
+            Value::Type(x) => x.get_member(vm, &member),
 
             _ => panic!("Cannot get property `{member:?}` on `{self:?}`"),
         }
     }
 
-    pub fn set_member(&mut self, member: &Value, value: Value) {
+    pub fn set_member(&mut self, member: &Value, value: Value, is_static: bool) {
+        self.assert_static(is_static);
+
         match self {
             Value::String(x) => x.set_member(&member, value),
             Value::List(x) => x.set_member(&member, value),
@@ -353,7 +399,9 @@ impl Value {
         }
     }
 
-    pub fn get_member_id(&self, vm: &mut VM, member: &u64) -> Value {
+    pub fn get_member_id(&self, vm: &mut VM, member: &u64, is_static: bool) -> Value {
+        self.assert_static(is_static);
+
         match self {
             Value::String(x) => x.get_member_id(vm, &member),
             Value::List(x) => x.get_member_id(vm, &member),
@@ -366,6 +414,7 @@ impl Value {
             Value::Class(x) => x.borrow().get_member_id(vm, &member),
             Value::ClassObject(x) => x.get_member_id(vm, &member),
             Value::Module(x) => x.borrow().get_member_id(vm, &member),
+            Value::Type(x) => x.get_member_id(vm, &member),
 
             _ => panic!(
                 "Cannot get property id `{:?}` on `{self:?}`",
@@ -374,7 +423,9 @@ impl Value {
         }
     }
 
-    pub fn set_member_id(&mut self, vm: &mut VM, member: &u64, value: Value) {
+    pub fn set_member_id(&mut self, vm: &mut VM, member: &u64, value: Value, is_static: bool) {
+        self.assert_static(is_static);
+
         match self {
             Value::String(x) => x.set_member_id(vm, &member, value),
             Value::List(x) => x.set_member_id(vm, &member, value),

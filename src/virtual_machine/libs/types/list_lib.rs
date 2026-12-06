@@ -5,7 +5,7 @@ use crate::{
     misc::to_index::to_index,
     virtual_machine::{libs::lib::Library, types::list::TList, value::Value, vm::VM},
 };
-use std::{cell::RefCell, cmp::Ordering};
+use std::{cell::RefCell, cmp::Ordering, collections::HashSet};
 
 macro_rules! list_functions {
     ($($name:literal),* $(,)?) => {
@@ -46,6 +46,8 @@ list_functions![
     "shuffle",
     "find",
     "contains",
+    "unique",
+    "sum",
 ];
 
 pub struct ListLib;
@@ -481,9 +483,49 @@ impl ListLib {
         if let Value::List(inner) = list {
             let mut values = inner.values.borrow_mut();
             values.shuffle(&mut rand::rng());
-			list.clone()
+            list.clone()
         } else {
             panic!("Can only use list.shuffle on Lists");
+        }
+    }
+
+    fn unique(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let list = get_args!(args);
+
+        if let Value::List(inner) = list {
+            let mut seen = HashSet::new();
+
+            Value::List(TList::from(
+                inner
+                    .values
+                    .borrow()
+                    .iter()
+                    .filter_map(|c| seen.insert(c).then_some(c.clone()))
+                    .collect::<Vec<_>>(),
+            ))
+        } else {
+            panic!("Can only use list.unique on strings");
+        }
+    }
+
+    fn sum(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let list = get_args!(args);
+
+        if let Value::List(inner) = list {
+            let mut total = 0.0;
+            for item in inner.values.borrow().iter() {
+                if let Value::Number(n) = item {
+                    total += *n;
+                } else {
+                    panic!(
+                        "Can only use list.sum on lists of numbers, got `{}`",
+                        item.get_type()
+                    );
+                }
+            }
+            Value::Number(total)
+        } else {
+            panic!("Can only use list.sum on Lists");
         }
     }
 }
@@ -522,6 +564,8 @@ impl Library for ListLib {
             x if x == hash_u64!("rep") => boxed!(Self::rep),
             x if x == hash_u64!("push_n") => boxed!(Self::push_n),
             x if x == hash_u64!("shuffle") => boxed!(Self::shuffle),
+            x if x == hash_u64!("unique") => boxed!(Self::unique),
+            x if x == hash_u64!("sum") => boxed!(Self::sum),
 
             _ => return None,
         })

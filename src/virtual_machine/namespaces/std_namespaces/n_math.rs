@@ -95,6 +95,16 @@ pub fn std_math() -> Value {
     namespace_lib_function!(namespace, "snap");
     namespace_lib_function!(namespace, "ping_pong");
 
+	// Base conversion
+	namespace_lib_function!(namespace, "to_bin");
+	namespace_lib_function!(namespace, "to_oct");
+	namespace_lib_function!(namespace, "to_dec");
+	namespace_lib_function!(namespace, "to_hex");
+	namespace_lib_function!(namespace, "from_bin");
+	namespace_lib_function!(namespace, "from_oct");
+	namespace_lib_function!(namespace, "from_dec");
+	namespace_lib_function!(namespace, "from_hex");
+
     // Geometry
     namespace_lib_function!(namespace, "dist");
 

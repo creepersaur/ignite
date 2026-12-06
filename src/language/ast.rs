@@ -1,4 +1,7 @@
-use crate::{boxed, language::{nodes::Node, token::TokenKind}};
+use crate::{
+    boxed,
+    language::{nodes::Node, token::TokenKind},
+};
 
 pub struct AST {
     pub nodes: Vec<Node>,
@@ -15,7 +18,7 @@ impl AST {
 
             Node::BreakStatement(_) => true,
             Node::ReturnStatement(_) => true,
-            Node::OutStatement { .. } => true,
+            // Node::OutStatement { .. } => true,
             Node::ContinueStatement => true,
 
             Node::Block { body, .. } => {
@@ -178,7 +181,7 @@ impl AST {
                     Self::prune_node(val);
                 }
             }
-            Node::MemberAccess { expr, member } => {
+            Node::MemberAccess { expr, member, .. } => {
                 Self::prune_node(expr);
                 Self::prune_node(member);
             }
@@ -277,14 +280,10 @@ impl AST {
     }
 
     pub fn prune_block(body: &mut Vec<Node>) {
-        for (idx, i) in body.iter_mut().enumerate() {
-            Self::prune_node(i);
-            if let Node::ExprStmt(i) = i {
-                if Self::is_terminator(&*i) {
-                    body.truncate(idx + 1);
-                    return;
-                }
-            } else if Self::is_terminator(&*i) {
+        for (idx, node) in body.iter_mut().enumerate() {
+            Self::prune_node(node);
+
+            if Self::is_terminator(node) {
                 body.truncate(idx + 1);
                 return;
             }
@@ -412,7 +411,7 @@ impl AST {
                         },
                     },
 
-					(Node::StringLiteral(l), Node::NumberLiteral(r)) => match op {
+                    (Node::StringLiteral(l), Node::NumberLiteral(r)) => match op {
                         TokenKind::STAR => Node::StringLiteral(l.repeat(*r as usize)),
 
                         _ => Node::BinOp {
@@ -422,7 +421,7 @@ impl AST {
                         },
                     },
 
-					(Node::NumberLiteral(l), Node::StringLiteral(r)) => match op {
+                    (Node::NumberLiteral(l), Node::StringLiteral(r)) => match op {
                         TokenKind::STAR => Node::StringLiteral(r.repeat(*l as usize)),
 
                         _ => Node::BinOp {
@@ -549,9 +548,10 @@ impl AST {
                 inclusive,
             },
 
-            Node::MemberAccess { expr, member } => Node::MemberAccess {
+            Node::MemberAccess { expr, member, is_static } => Node::MemberAccess {
                 expr: boxed!(Self::fold_constants(*expr)),
                 member: boxed!(Self::fold_constants(*member)),
+				is_static
             },
 
             Node::LetStatement {

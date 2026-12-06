@@ -5,21 +5,32 @@ use bincode::{Decode, Encode};
 pub enum NativeFunction {
     Println,
     Print,
-	Typeof,
+    Assert,
+
+    Typeof,
+    Baseof,
 }
 
 impl NativeFunction {
     pub fn is_native(name: &str) -> Option<NativeFunction> {
         match name {
+            // void
             "println" => Some(NativeFunction::Println),
             "print" => Some(NativeFunction::Print),
+            "assert" => Some(NativeFunction::Assert),
+
+            // not void
             "typeof" => Some(NativeFunction::Typeof),
+            "baseof" => Some(NativeFunction::Baseof),
 
             _ => None,
         }
     }
 
     pub fn is_void(&self) -> bool {
-        matches!(self, NativeFunction::Print | NativeFunction::Println)
+        matches!(
+            self,
+            NativeFunction::Print | NativeFunction::Println | NativeFunction::Assert
+        )
     }
 }

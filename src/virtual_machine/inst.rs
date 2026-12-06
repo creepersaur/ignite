@@ -1,6 +1,6 @@
 use crate::{
     compiler::native_functions::NativeFunction,
-    virtual_machine::{libs::types::TypeValue, value::Value},
+    virtual_machine::{libs::types::type_lib::TypeValue, value::Value},
 };
 use bincode::{Decode, Encode};
 use std::rc::Rc;
@@ -111,10 +111,10 @@ pub enum Inst {
     JUMP_IF_NOT_NIL(u32),
 
     // Get/Set property (member access)
-    GET_PROP,
-    SET_PROP,
-    GET_PROP_BY_ID(u64),
-    SET_PROP_BY_ID(u64),
+    GET_PROP(bool),
+    SET_PROP(bool),
+    GET_PROP_BY_ID(u64, bool),
+    SET_PROP_BY_ID(u64, bool),
 
     FAST_CALL(NativeFunction, u16),
     FAST_CALL_VOID(NativeFunction, u16),
