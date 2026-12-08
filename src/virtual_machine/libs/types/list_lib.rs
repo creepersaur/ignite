@@ -28,10 +28,13 @@ list_functions![
     "retain",
     "map",
     "map_enumerate",
+    "for_each",
     "pop",
     "clear",
     "append",
-    "concat",
+    "append_left",
+    "append_reverse",
+	"concat",
     "copy",
     "count",
     "sort",
@@ -149,6 +152,51 @@ impl ListLib {
         }
     }
 
+    fn map_enumerate(vm: &mut VM, args: Vec<Value>) -> Value {
+        let [list, func] = get_args!(args, 2);
+        let mut new_array = vec![];
+
+        if let Value::List(inner) = list {
+            if let Value::Function(f) = func {
+                for (i, v) in inner.values.borrow().iter().enumerate() {
+                    vm.stack.push(v.clone());
+                    vm.stack.push(Value::Number(i as f64));
+                    vm.call_function(*f.clone(), 2);
+                    vm.run(false, true);
+                    let new_value = vm.pop();
+                    new_array.push(new_value);
+                }
+
+                return Value::List(TList::new(rc!(RefCell::new(new_array))));
+            } else {
+                panic!("Expected function in list.map_enumerate");
+            }
+        } else {
+            panic!("Can only use list.map_enumerate on Lists");
+        }
+    }
+
+    fn for_each(vm: &mut VM, args: Vec<Value>) -> Value {
+        let [list, func] = get_args!(args, 2);
+
+        if let Value::List(inner) = list {
+            if let Value::Function(f) = func {
+                for i in inner.values.borrow().iter() {
+                    vm.stack.push(i.clone());
+                    vm.call_function(*f.clone(), 1);
+                    vm.run(false, true);
+                    vm.pop();
+                }
+
+                Value::NIL
+            } else {
+                panic!("Expected function in list.for_each");
+            }
+        } else {
+            panic!("Can only use list.for_each on Lists");
+        }
+    }
+
     fn filter(vm: &mut VM, args: Vec<Value>) -> Value {
         let [list, func] = get_args!(args, 2);
         let mut new_array = vec![];
@@ -196,30 +244,6 @@ impl ListLib {
         }
     }
 
-    fn map_enumerate(vm: &mut VM, args: Vec<Value>) -> Value {
-        let [list, func] = get_args!(args, 2);
-        let mut new_array = vec![];
-
-        if let Value::List(inner) = list {
-            if let Value::Function(f) = func {
-                for (i, v) in inner.values.borrow().iter().enumerate() {
-                    vm.stack.push(v.clone());
-                    vm.stack.push(Value::Number(i as f64));
-                    vm.call_function(*f.clone(), 2);
-                    vm.run(false, true);
-                    let new_value = vm.pop();
-                    new_array.push(new_value);
-                }
-
-                return Value::List(TList::new(rc!(RefCell::new(new_array))));
-            } else {
-                panic!("Expected function in list.map_enumerate");
-            }
-        } else {
-            panic!("Can only use list.map_enumerate on Lists");
-        }
-    }
-
     fn append(_vm: &mut VM, args: Vec<Value>) -> Value {
         let [list, other] = get_args!(args, 2);
 
@@ -234,6 +258,43 @@ impl ListLib {
             }
         } else {
             panic!("Can only use list.append on Lists");
+        }
+
+        Value::NIL
+    }
+
+    fn append_reverse(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let [list, other] = get_args!(args, 2);
+
+        if let Value::List(inner) = list {
+            if let Value::List(other_inner) = other {
+                let reversed: Vec<Value> =
+                    other_inner.values.borrow().iter().rev().cloned().collect();
+                inner.values.borrow_mut().extend(reversed);
+            } else {
+                panic!("Can only `append_reverse` another List on a List");
+            }
+        } else {
+            panic!("Can only use list.append_reverse on Lists");
+        }
+
+        Value::NIL
+    }
+
+    fn append_left(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let [list, other] = get_args!(args, 2);
+
+        if let Value::List(inner) = list {
+            if let Value::List(other_inner) = other {
+                let mut target = inner.values.borrow_mut();
+                let source = other_inner.values.borrow();
+
+                target.splice(0..0, source.iter().cloned());
+            } else {
+                panic!("Can only `append_left` another List/Tuple on a List")
+            }
+        } else {
+            panic!("Can only use list.append_left on Lists");
         }
 
         Value::NIL
@@ -546,9 +607,12 @@ impl Library for ListLib {
             x if x == hash_u64!("retain") => boxed!(Self::retain),
             x if x == hash_u64!("map") => boxed!(Self::map),
             x if x == hash_u64!("map_enumerate") => boxed!(Self::map_enumerate),
+            x if x == hash_u64!("for_each") => boxed!(Self::for_each),
             x if x == hash_u64!("pop") => boxed!(Self::pop),
             x if x == hash_u64!("clear") => boxed!(Self::clear),
             x if x == hash_u64!("append") => boxed!(Self::append),
+            x if x == hash_u64!("append_left") => boxed!(Self::append_left),
+            x if x == hash_u64!("append_reverse") => boxed!(Self::append_reverse),
             x if x == hash_u64!("concat") => boxed!(Self::concat),
             x if x == hash_u64!("copy") => boxed!(Self::copy),
             x if x == hash_u64!("count") => boxed!(Self::count),

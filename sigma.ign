@@ -1,5 +1,0 @@
-import * from "position"
-
-class Ball {
-	let position: Position
-}

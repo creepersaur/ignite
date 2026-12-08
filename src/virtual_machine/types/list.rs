@@ -1,5 +1,3 @@
-use std::{cell::RefCell, fmt::Debug, rc::Rc};
-
 use crate::{
     misc::to_index::{to_bound_index, to_index},
     virtual_machine::{
@@ -14,6 +12,7 @@ use crate::{
     },
 };
 use bincode::{Decode, Encode};
+use std::{cell::RefCell, fmt::Debug, rc::Rc};
 
 #[derive(Encode, Decode, Clone, PartialEq, PartialOrd)]
 pub struct TList {

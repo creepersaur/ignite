@@ -1,0 +1,46 @@
+let data = Std::FS::get_file("input").read().trim().lines()
+let items = []
+let graph = {}
+
+data.for_each(fn(x) {
+	let split = x.split("-")
+	let num, children = number(split[0]), split[1].split(",").map(fn(x) => number(x))
+	items.push(num)
+	graph[num] = children
+
+	for i in children {
+		if graph.contains_key(i) {
+			graph[i].push(num)
+		} else {
+			graph[i] = [num]
+		}
+	}
+})
+
+fn dfs(node) {
+	let seen = {}
+	let visited, stack = [], [node]
+
+	while let new_node = stack.pop() {
+		if seen.contains_key(new_node) {
+			seen[new_node]++
+			continue
+		}
+
+		if !graph.contains_key(new_node) {
+			continue
+		}
+
+		seen[new_node] = 1
+		visited.push(new_node)
+		stack.append_reverse(graph[new_node])
+	}
+
+	(visited, seen)
+}
+
+let result = dfs(items[0])
+let visited, seen = result[0], result[1]
+println("center =", visited.sort_by(fn(a, b) {
+	seen[a] - seen[b]
+}))

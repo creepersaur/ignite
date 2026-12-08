@@ -1088,7 +1088,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                 }
                 Inst::NEQ => {
                     let result = match self.pop_two() {
-                        (Value::NIL, Value::NIL) => true,
+                        (Value::NIL, Value::NIL) => false,
                         (Value::Number(x), Value::Number(y)) => x != y,
                         (Value::Bool(x), Value::Bool(y)) => x != y,
                         (Value::Char(x), Value::Char(y)) => x != y,
@@ -1258,28 +1258,31 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                 }
                 Inst::SET(id) => {
                     let new_value = self.pop();
-                    for scope in self.locals.iter().rev() {
-                        if let Some((value, is_const)) = scope.borrow_mut().get_mut(&id) {
+
+                    'set: {
+                        for scope in self.locals.iter().rev() {
+                            if let Some((value, is_const)) = scope.borrow_mut().get_mut(id) {
+                                if *is_const {
+                                    panic!("Cannot set constant `{}`", self.lookup_intern(*id));
+                                }
+                                *value = new_value;
+                                break 'set;
+                            }
+                        }
+
+                        if let Some((value, is_const)) = self.globals.borrow_mut().get_mut(id) {
                             if *is_const {
-                                panic!("Cannot set constant `{}`", self.lookup_intern(*id));
+                                panic!("Cannot set constant global `{}`", self.lookup_intern(*id));
                             }
                             *value = new_value;
-                            return;
+                            break 'set;
                         }
-                    }
 
-                    if let Some((value, is_const)) = self.globals.borrow_mut().get_mut(&id) {
-                        if *is_const {
-                            panic!("Cannot set constant global `{}`", self.lookup_intern(*id));
-                        }
-                        *value = new_value;
-                        return;
+                        panic!(
+                            "Tried setting unknown variable `{}`",
+                            self.lookup_intern(*id)
+                        );
                     }
-
-                    panic!(
-                        "Tried setting unknown variable `{}`",
-                        self.lookup_intern(*id)
-                    );
                 }
                 Inst::SET_GLOBAL(id) => {
                     let new_value = self.pop();
