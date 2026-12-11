@@ -20,6 +20,7 @@ use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
     rc::Rc,
+    sync::Arc,
 };
 
 pub struct Compiler {
@@ -51,7 +52,7 @@ impl Compiler {
             cached: true,
             globals: Rc::new(RefCell::new(VM::initialize_globals())),
             exports: HashSet::new(),
-            instructions: Rc::new(RefCell::new(vec![])),
+            instructions: Arc::from(vec![]),
         }));
 
         let this = Self {
@@ -77,7 +78,7 @@ impl Compiler {
 
     pub fn cache_entry_instructions(&mut self) {
         if let Some(entry_mod) = self.modules.get(&self.entry_path) {
-            entry_mod.borrow_mut().instructions = Rc::new(RefCell::new(self.instructions.clone()))
+            entry_mod.borrow_mut().instructions = Arc::from(self.instructions.clone())
         }
     }
 
@@ -521,7 +522,7 @@ impl Compiler {
                     cached: false,
                     globals: Rc::new(RefCell::new(VM::initialize_globals())),
                     exports: HashSet::new(),
-                    instructions: Rc::new(RefCell::new(new_instructions)),
+                    instructions: Arc::from(new_instructions),
                 })),
             );
 
@@ -1211,7 +1212,6 @@ impl Compiler {
             Inst::JUMP(self.instructions.len() as u32)
         );
     }
-
     pub fn compile_while_loop(
         &mut self,
         requires_scope: bool,
@@ -1219,14 +1219,13 @@ impl Compiler {
         block: &Box<Node>,
         else_block: &Option<Box<Node>>,
     ) {
-        let loop_start_index = self.instructions.len();
-
         if requires_scope {
             self.push_scope();
         }
 
-        self.compile_node(&*condition);
+        let loop_start_index = self.instructions.len(); // after PUSH_SCOPE
 
+        self.compile_node(&*condition);
         let end_loop_jump = patch!(self.instructions);
 
         if let Node::Block { name, body } = &**block {
@@ -1234,7 +1233,7 @@ impl Compiler {
         } else {
             self.compile_node(&**block);
         }
-
+        self.instructions.push(Inst::POP);
         self.instructions.push(Inst::JUMP(loop_start_index as u32));
 
         patch_execute!(
@@ -1243,7 +1242,6 @@ impl Compiler {
             Inst::JUMP(loop_start_index as u32),
             loop_start_index
         );
-
         patch_execute!(
             self.instructions,
             end_loop_jump,
@@ -1252,6 +1250,8 @@ impl Compiler {
 
         if let Some(block) = else_block {
             self.compile_node(&**block);
+        } else {
+            self.instructions.push(Inst::PUSH(boxed!(Value::NIL)));
         }
 
         patch_execute!(
@@ -1263,8 +1263,6 @@ impl Compiler {
         if requires_scope {
             self.pop_scope();
         }
-
-        self.instructions.push(Inst::DEFAULT_NIL);
     }
 
     pub fn compile_for(
@@ -1294,44 +1292,42 @@ impl Compiler {
         } else {
             self.compile_node(&**block);
         }
-
+        self.instructions.push(Inst::POP); // discard the body's value
         self.instructions.push(Inst::JUMP(loop_start_index as u32));
 
-        patch_execute!(
-            self.instructions,
-            for_iter,
-            Inst::FOR_ITER(self.instructions.len() as u32)
-        );
+        let iter_end = self.instructions.len() as u32;
+        patch_execute!(self.instructions, for_iter, Inst::FOR_ITER(iter_end));
 
+        // normal exit: loop evaluates to the else block, or nil
         if let Some(block) = else_block {
             self.compile_node(&**block);
+        } else {
+            self.instructions.push(Inst::PUSH(boxed!(Value::NIL)));
         }
 
+        // `break` lands here, with its own value already on the stack
         patch_execute!(
             self.instructions,
             "break",
             Inst::JUMP(self.instructions.len() as u32),
             loop_start_index
         );
-
         patch_execute!(
             self.instructions,
             "continue",
             Inst::JUMP(loop_start_index as u32),
             loop_start_index
         );
-
         patch_execute!(
             self.instructions,
             "GET_ITER",
-            Inst::GET_ITER(self.instructions.len() as u32),
+            Inst::GET_ITER(iter_end),
             loop_start_index - 1
         );
 
         if requires_scope {
             self.pop_scope();
         }
-        self.instructions.push(Inst::DEFAULT_NIL);
         self.comment("For loop end");
     }
 
@@ -1339,24 +1335,22 @@ impl Compiler {
         let loop_start_index = self.instructions.len();
 
         self.compile_node(&*block);
-
+        self.instructions.push(Inst::POP);
         self.instructions.push(Inst::JUMP(loop_start_index as u32));
 
+        // only `break` exits, and it carries the loop's value
         patch_execute!(
             self.instructions,
             "break",
             Inst::JUMP(self.instructions.len() as u32),
             loop_start_index
         );
-
         patch_execute!(
             self.instructions,
             "continue",
             Inst::JUMP(loop_start_index as u32),
             loop_start_index
         );
-
-        self.instructions.push(Inst::DEFAULT_NIL);
     }
 
     pub fn compile_break(&mut self, value: &Option<Box<Node>>) {

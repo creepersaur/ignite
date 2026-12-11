@@ -3,10 +3,7 @@ use crate::virtual_machine::{
 };
 use bincode::{Decode, Encode};
 use std::{
-    cell::RefCell,
-    collections::{HashMap, HashSet},
-    fmt::Debug,
-    rc::Rc,
+    cell::RefCell, collections::{HashMap, HashSet}, fmt::Debug, rc::Rc, sync::Arc,
 };
 
 #[derive(Encode, Decode, Clone, PartialEq)]
@@ -17,7 +14,7 @@ pub struct Module {
     pub globals: Rc<RefCell<HashMap<u64, (Value, bool)>>>,
     pub exports: HashSet<u64>,
 
-    pub instructions: Rc<RefCell<Vec<Inst>>>,
+    pub instructions: Arc<[Inst]>,
     pub cached: bool,
 }
 

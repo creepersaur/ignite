@@ -157,7 +157,7 @@ impl IOLib {
                     .borrow()
                     .get(&hash_u64!("__tostring__"))
                 {
-                    vm.stack.push(x.clone());
+                    vm.state.stack.push(x.clone());
                     vm.call_function(*f.clone(), 1);
                     vm.run(false, true);
 
@@ -186,7 +186,7 @@ impl IOLib {
                     .borrow()
                     .get(&hash_u64!("__tostring__"))
                 {
-                    vm.stack.push(x.clone());
+                    vm.state.stack.push(x.clone());
                     vm.call_function(*f.clone(), 1);
                     vm.run(false, true);
 

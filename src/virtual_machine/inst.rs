@@ -133,4 +133,8 @@ pub enum Inst {
 
     // FString concatenation
     CONCAT_STR(u16),
+
+	// Multi-threading
+	YIELD,
+	SPAWN,
 }

@@ -136,7 +136,7 @@ impl ListLib {
         if let Value::List(inner) = list {
             if let Value::Function(f) = func {
                 for i in inner.values.borrow().iter() {
-                    vm.stack.push(i.clone());
+                    vm.state.stack.push(i.clone());
                     vm.call_function(*f.clone(), 1);
                     vm.run(false, true);
                     let new_value = vm.pop();
@@ -159,8 +159,8 @@ impl ListLib {
         if let Value::List(inner) = list {
             if let Value::Function(f) = func {
                 for (i, v) in inner.values.borrow().iter().enumerate() {
-                    vm.stack.push(v.clone());
-                    vm.stack.push(Value::Number(i as f64));
+                    vm.state.stack.push(v.clone());
+                    vm.state.stack.push(Value::Number(i as f64));
                     vm.call_function(*f.clone(), 2);
                     vm.run(false, true);
                     let new_value = vm.pop();
@@ -182,7 +182,7 @@ impl ListLib {
         if let Value::List(inner) = list {
             if let Value::Function(f) = func {
                 for i in inner.values.borrow().iter() {
-                    vm.stack.push(i.clone());
+                    vm.state.stack.push(i.clone());
                     vm.call_function(*f.clone(), 1);
                     vm.run(false, true);
                     vm.pop();
@@ -204,7 +204,7 @@ impl ListLib {
         if let Value::List(inner) = list {
             if let Value::Function(f) = func {
                 for i in inner.values.borrow().iter() {
-                    vm.stack.push(i.clone());
+                    vm.state.stack.push(i.clone());
                     vm.call_function(*f.clone(), 1);
                     vm.run(false, true);
                     let new_value = vm.pop();
@@ -228,7 +228,7 @@ impl ListLib {
         if let Value::List(inner) = list {
             if let Value::Function(f) = func {
                 inner.values.borrow_mut().retain(|i| {
-                    vm.stack.push(i.clone());
+                    vm.state.stack.push(i.clone());
                     vm.call_function(*f.clone(), 1);
                     vm.run(false, true);
                     let new_value = vm.pop();
@@ -399,8 +399,8 @@ impl ListLib {
                     return Ordering::Equal;
                 }
 
-                vm.stack.push(a.clone());
-                vm.stack.push(b.clone());
+                vm.state.stack.push(a.clone());
+                vm.state.stack.push(b.clone());
                 vm.call_function(*f.clone(), 2);
                 vm.run(false, true);
                 let result = vm.pop();

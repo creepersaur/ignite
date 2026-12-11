@@ -35,7 +35,7 @@ use crate::{
 use core::panic;
 use lz4_flex::frame::{FrameDecoder, FrameEncoder};
 use simply_colored::*;
-use std::{cell::RefCell, collections::HashMap, io::Read, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, io::Read, rc::Rc, sync::Arc};
 
 const ORANGE: &str = "\x1b[38;2;255;150;60m";
 const BLUE: &str = "\x1b[38;2;115;165;255m"; // #73a5ff
@@ -57,18 +57,43 @@ pub struct IteratorFrame {
     end: usize,
 }
 
-pub struct VM {
+pub struct ExecState {
     pub pos: usize,
-    pub modules: HashMap<Rc<str>, Rc<RefCell<Module>>>,
-    pub instructions: Rc<RefCell<Vec<Inst>>>,
     pub stack: Vec<Value>,
     pub call_stack: Vec<CallFrame>,
+    pub locals: Vec<Rc<RefCell<HashMap<u64, (Value, bool)>>>>,
+    pub iterators: Vec<IteratorFrame>,
+}
+
+impl ExecState {
+    pub fn new(module: Rc<RefCell<Module>>) -> Self {
+        Self {
+            pos: 0,
+            stack: Vec::with_capacity(600),
+            call_stack: vec![CallFrame {
+                scope_base: 0,
+                return_addr: 0,
+                stack_len: 0,
+                args_count: 0,
+                upvalues: Vec::with_capacity(20),
+                module,
+            }],
+            locals: vec![rc!(RefCell::new(HashMap::new()))],
+            iterators: Vec::with_capacity(30),
+        }
+    }
+}
+
+pub struct VM {
+    pub state: ExecState, // the running one, so hot-loop code stays `self.state.stack`
+    pub parked: Vec<ExecState>, // suspended threads
+
+    pub modules: HashMap<Rc<str>, Rc<RefCell<Module>>>,
+    pub instructions: Arc<[Inst]>,
 
     pub constants: Vec<Value>,
     pub globals: Rc<RefCell<HashMap<u64, (Value, bool)>>>,
-    pub locals: Vec<Rc<RefCell<HashMap<u64, (Value, bool)>>>>,
     pub libraries: HashMap<u64, Box<dyn Library>>,
-    pub iterators: Vec<IteratorFrame>,
 
     pub intern_table: HashMap<u64, Rc<str>>,
     pub expose_interns: bool,
@@ -78,23 +103,14 @@ pub struct VM {
 impl VM {
     pub fn new(first_module: Rc<RefCell<Module>>) -> Self {
         Self {
-            pos: 0,
+            state: ExecState::new(first_module.clone()),
+            parked: Vec::new(),
+
             modules: HashMap::new(),
-            instructions: rc!(RefCell::new(vec![])),
-            stack: Vec::with_capacity(600),
-            call_stack: vec![CallFrame {
-                scope_base: 0,
-                return_addr: 0,
-                stack_len: 0,
-                args_count: 0,
-                upvalues: Vec::with_capacity(20),
-                module: first_module.clone(),
-            }],
+            instructions: Arc::from(vec![]),
             constants: Vec::with_capacity(150),
             globals: first_module.borrow().globals.clone(),
-            locals: vec![rc!(RefCell::new(HashMap::new()))],
             libraries: Self::initialize_libs(),
-            iterators: Vec::with_capacity(30),
             intern_table: HashMap::new(),
             expose_interns: true,
         }
@@ -151,7 +167,7 @@ impl VM {
     }
 
     pub fn advance(&mut self) {
-        self.pos += 1;
+        self.state.pos += 1;
     }
 
     // pub fn push_inst(&mut self, instruction: Inst) {
@@ -160,21 +176,23 @@ impl VM {
 
     #[inline]
     pub fn pop(&mut self) -> Value {
-        return self.stack.pop().unwrap();
+        return self.state.stack.pop().unwrap();
     }
 
     #[inline]
     pub fn pop_or_nil(&mut self) -> Value {
-        return self.stack.pop().unwrap_or(Value::NIL);
+        return self.state.stack.pop().unwrap_or(Value::NIL);
     }
 
     #[inline]
     pub fn pop_two(&mut self) -> (Value, Value) {
         let right = self
+            .state
             .stack
             .pop()
             .expect("Stack underflow: missing right operand");
         let left = self
+            .state
             .stack
             .pop()
             .expect("Stack underflow: missing left operand");
@@ -188,26 +206,26 @@ impl VM {
     }
 
     pub fn call_function(&mut self, f: TFunction, mut args_count: u16) {
-        let stack_len = self.stack.len();
+        let stack_len = self.state.stack.len();
         let stack_start = stack_len - args_count as usize;
         if let Some(target) = f.target {
-            self.stack.push(target.as_ref().clone());
+            self.state.stack.push(target.as_ref().clone());
             args_count += 1;
         }
 
         if let Some((library, method)) = f.handler {
             if let Some(this) = f.this {
-                self.stack.push(*this);
+                self.state.stack.push(*this);
                 args_count += 1;
             }
-            let stack_start = self.stack.len() - args_count as usize;
-            let mut args = self.stack.split_off(stack_start);
+            let stack_start = self.state.stack.len() - args_count as usize;
+            let mut args = self.state.stack.split_off(stack_start);
             args.reverse();
 
             if let Some(lib) = self.libraries.get(&library) {
                 if let Some(func) = lib.get_function(method) {
                     let value = func(self, args);
-                    self.stack.push(value);
+                    self.state.stack.push(value);
                 } else {
                     panic!(
                         "Unknown function `{}` on lib `{}`",
@@ -227,22 +245,22 @@ impl VM {
             self.instructions = module.borrow().instructions.clone();
             self.globals = module.borrow().globals.clone();
 
-            self.call_stack.push(CallFrame {
-                scope_base: self.locals.len(),
-                return_addr: self.pos,
-                stack_len: self.stack.len(),
+            self.state.call_stack.push(CallFrame {
+                scope_base: self.state.locals.len(),
+                return_addr: self.state.pos,
+                stack_len: self.state.stack.len(),
                 args_count: args_count as usize,
                 upvalues: f.upvalues,
                 module: module.clone(),
             });
-            self.pos = f.entry;
+            self.state.pos = f.entry;
         }
     }
 
     pub fn fast_call(&mut self, func: NativeFunction, args_count: u16) -> Value {
-        let stack_len = self.stack.len();
+        let stack_len = self.state.stack.len();
         let stack_start = stack_len - args_count as usize;
-        let args = &mut self.stack[stack_start..];
+        let args = &mut self.state.stack[stack_start..];
 
         // Stuff that needs `__tostring__` go in here ;-;
         'requires_tostring: {
@@ -275,7 +293,7 @@ impl VM {
                     }
                 };
 
-                self.stack.truncate(stack_len - args_count as usize);
+                self.state.stack.truncate(stack_len - args_count as usize);
 
                 return value;
             }
@@ -291,7 +309,7 @@ impl VM {
             _ => panic!("Unknown fast_call function: {func:?}"),
         };
 
-        self.stack.truncate(stack_len - args_count as usize);
+        self.state.stack.truncate(stack_len - args_count as usize);
 
         value
     }
@@ -309,8 +327,8 @@ impl VM {
                 obj.base.borrow().functions.borrow().get(&function).cloned()
             {
                 *handled = true;
-                self.stack.push(b.clone());
-                self.stack.push(a.clone());
+                self.state.stack.push(b.clone());
+                self.state.stack.push(a.clone());
 
                 self.call_function(*func, 2);
                 self.run(false, true);
@@ -327,8 +345,8 @@ impl VM {
                 .cloned()
             {
                 *handled = true;
-                self.stack.push(a.clone());
-                self.stack.push(b.clone());
+                self.state.stack.push(a.clone());
+                self.state.stack.push(b.clone());
 
                 self.call_function(*func, 2);
                 self.run(false, true);
@@ -432,7 +450,6 @@ impl VM {
 
         let (max_opcode_width, max_operand_width) = self
             .instructions
-            .borrow()
             .iter()
             .map(|v| {
                 let display = display_func(v).unwrap_or(format!("{v:?}"));
@@ -448,7 +465,7 @@ impl VM {
             });
 
         depth = 0;
-        for (i, v) in self.instructions.borrow().iter().enumerate() {
+        for (i, v) in self.instructions.iter().enumerate() {
             if let Inst::PUSH_SCOPE = v {
                 depth += 1;
             } else if let Inst::POP_SCOPE = v {
@@ -584,14 +601,11 @@ impl VM {
         let decoded: (Chunk, _) = bincode::decode_from_slice(&decoded_bytes, config).unwrap();
 
         self.constants = decoded.0.constants;
-        self.instructions = rc!(RefCell::new(decoded.0.instructions));
+        self.instructions = Arc::from(decoded.0.instructions);
     }
 
     pub fn write_bytecode_file(&mut self, path: &str, force_compress: bool) {
-        let chunk = Chunk::new(
-            self.constants.clone(),
-            (*self.instructions.borrow()).clone(),
-        );
+        let chunk = Chunk::new(self.constants.clone(), self.instructions.clone());
         let config = bincode::config::standard().with_variable_int_encoding();
         let encoded = bincode::encode_to_vec(chunk, config).unwrap();
         let compressed = FrameEncoder::new(encoded.clone()).finish().unwrap();
@@ -609,6 +623,25 @@ impl VM {
     }
 }
 
+// MULTITHREADING
+
+impl VM {
+    pub fn spawn(&mut self, module: Rc<RefCell<Module>>) -> usize {
+        self.parked.push(ExecState::new(module));
+        self.parked.len() - 1
+    }
+
+    pub fn switch_to(&mut self, id: usize, code: &mut Arc<[Inst]>) {
+        std::mem::swap(&mut self.state, &mut self.parked[id]);
+
+		let module = self.state.call_stack.last().unwrap().module.clone();
+        self.instructions = module.borrow().instructions.clone();
+        self.globals = module.borrow().globals.clone();
+
+        *code = self.instructions.clone();
+    }
+}
+
 // RUNNING
 impl VM {
     pub fn pre_run_pass(&mut self) {
@@ -616,34 +649,38 @@ impl VM {
     }
 
     pub fn fold_constants(&mut self) {
-        for inst in &mut self.instructions.borrow_mut().iter_mut() {
-            if let Inst::LOAD_CONST(idx) = inst {
-                *inst = Inst::PUSH(boxed!(self.constants[*idx as usize].clone()));
-            }
-        }
+        let folded: Vec<Inst> = self
+            .instructions
+            .iter()
+            .map(|i| match i {
+                Inst::LOAD_CONST(idx) => Inst::PUSH(boxed!(self.constants[*idx as usize].clone())),
+                other => other.clone(),
+            })
+            .collect();
+        self.instructions = Arc::from(folded);
     }
 
     #[inline(always)]
     pub fn reset(&mut self, hard: bool) {
-        self.stack.clear();
-        self.iterators.clear();
-        self.call_stack.truncate(1);
-        self.locals.truncate(1);
-        self.locals[0].borrow_mut().clear();
+        self.state.stack.clear();
+        self.state.iterators.clear();
+        self.state.call_stack.truncate(1);
+        self.state.locals.truncate(1);
+        self.state.locals[0].borrow_mut().clear();
         if hard {
             *self.globals.borrow_mut() = Self::initialize_globals();
         }
 
-        self.pos = 0;
+        self.state.pos = 0;
     }
 
     pub fn run(&mut self, debug: bool, stop_at_return: bool) {
-        while self.pos < self.instructions.borrow().len() {
+        let mut code = self.instructions.clone();
+        while self.state.pos < code.len() {
             if debug {
-                println!("{BLACK}{} ...{RESET}", self.pos);
+                println!("{BLACK}{} ...{RESET}", self.state.pos);
             }
-            let instructions = self.instructions.clone();
-            let current = &instructions.borrow()[self.pos];
+            let current = &code[self.state.pos];
 
             match current {
                 Inst::EXIT => return,
@@ -660,84 +697,88 @@ impl VM {
                             .borrow()
                             .get(&hash_u64!("__tostring__"))
                         {
-                            self.stack.push(s.clone());
+                            self.state.stack.push(s.clone());
                             if let Value::Function(f) = f {
                                 self.call_function((**f).clone(), 1);
                             }
                         }
                     }
 
-                    self.stack.push(Value::string(s))
+                    self.state.stack.push(Value::string(s))
                 }
                 Inst::POP => {
                     self.pop();
                 }
                 Inst::TRY_POP => {
-                    self.stack.pop();
+                    self.state.stack.pop();
                 }
                 Inst::DEFAULT => {
                     let default_value = self.pop();
                     let given_value = self.pop_or_nil();
 
                     if let Value::NIL = given_value {
-                        self.stack.push(default_value);
+                        self.state.stack.push(default_value);
                     } else {
-                        self.stack.push(given_value);
+                        self.state.stack.push(given_value);
                     }
                 }
                 Inst::DEFAULT_NIL => {
-                    if self.stack.len() == 0 {
-                        self.stack.push(Value::NIL)
+                    if self.state.stack.len() == 0 {
+                        self.state.stack.push(Value::NIL)
                     }
                 }
 
-                Inst::PUSH(value) => self.stack.push(value.as_ref().clone()),
-                Inst::PUSH_TYPE(t) => self.stack.push(Value::Type(*t)),
-                Inst::PUSH_NIL => self.stack.push(Value::NIL),
-                Inst::PUSH_TRUE => self.stack.push(Value::Bool(true)),
-                Inst::PUSH_FALSE => self.stack.push(Value::Bool(false)),
-                Inst::PUSH_0 => self.stack.push(Value::Number(0.0)),
-                Inst::PUSH_1 => self.stack.push(Value::Number(1.0)),
+                Inst::PUSH(value) => self.state.stack.push(value.as_ref().clone()),
+                Inst::PUSH_TYPE(t) => self.state.stack.push(Value::Type(*t)),
+                Inst::PUSH_NIL => self.state.stack.push(Value::NIL),
+                Inst::PUSH_TRUE => self.state.stack.push(Value::Bool(true)),
+                Inst::PUSH_FALSE => self.state.stack.push(Value::Bool(false)),
+                Inst::PUSH_0 => self.state.stack.push(Value::Number(0.0)),
+                Inst::PUSH_1 => self.state.stack.push(Value::Number(1.0)),
 
-                Inst::DUP => self.stack.push(
-                    self.stack
+                Inst::DUP => self.state.stack.push(
+                    self.state
+                        .stack
                         .last()
                         .expect("Cannot DUP, stack underflow.")
                         .clone(),
                 ),
                 Inst::DUP_N(n) => {
                     let value = self.pop();
-                    self.stack.push(value.clone());
+                    self.state.stack.push(value.clone());
 
-                    self.stack.reserve(*n as usize);
+                    self.state.stack.reserve(*n as usize);
                     for _ in 0..*n {
-                        self.stack.push(value.clone());
+                        self.state.stack.push(value.clone());
                     }
                 }
                 Inst::SWAP => {
-                    let n = self.stack.len();
-                    self.stack.swap(n - 1, n - 2);
+                    let n = self.state.stack.len();
+                    self.state.stack.swap(n - 1, n - 2);
                 }
                 Inst::ROT3 => {
-                    let n = self.stack.len();
-                    self.stack.swap(n - 2, n - 1);
-                    self.stack.swap(n - 3, n - 2);
+                    let n = self.state.stack.len();
+                    self.state.stack.swap(n - 2, n - 1);
+                    self.state.stack.swap(n - 3, n - 2);
                 }
 
                 // Collections
                 Inst::LIST(length) => {
                     let values = (0..*length).map(|_| self.pop()).collect();
-                    self.stack
+                    self.state
+                        .stack
                         .push(Value::List(TList::new(rc!(RefCell::new(values)))));
                 }
                 Inst::TUPLE(length) => {
                     let values = (0..*length).map(|_| self.pop()).collect();
-                    self.stack
+                    self.state
+                        .stack
                         .push(Value::Tuple(TList::new_tuple(rc!(RefCell::new(values)))));
                 }
                 Inst::DICT(length) => {
                     let values = (0..*length).map(|_| self.pop_two()).collect();
-                    self.stack
+                    self.state
+                        .stack
                         .push(Value::Dict(TDict::new(rc!(RefCell::new(values)))));
                 }
                 Inst::ENUM(name_vec) => {
@@ -753,7 +794,7 @@ impl VM {
                         })
                         .collect::<HashMap<_, _>>();
 
-                    self.stack.push(Value::Enum(TEnum::new(
+                    self.state.stack.push(Value::Enum(TEnum::new(
                         rc_str!(name.as_str(&mut [0; 4])),
                         rc!(map),
                     )));
@@ -791,7 +832,9 @@ impl VM {
                         }
                     }
 
-                    self.stack.push(Value::Struct(TStruct::new(base, values)));
+                    self.state
+                        .stack
+                        .push(Value::Struct(TStruct::new(base, values)));
                 }
                 Inst::MAKE_CLASS(layout) => {
                     let name = self.pop();
@@ -807,12 +850,14 @@ impl VM {
                         values_map.insert(*field_name, (default_val, *is_const));
                     }
 
-                    self.stack.push(Value::Class(rc!(RefCell::new(TClass::new(
-                        Rc::from(name.as_str(&mut [0; 4])),
-                        rc!(RefCell::new(values_map)),
-                        rc!(RefCell::new(functions_map)),
-                        None,
-                    )))));
+                    self.state
+                        .stack
+                        .push(Value::Class(rc!(RefCell::new(TClass::new(
+                            Rc::from(name.as_str(&mut [0; 4])),
+                            rc!(RefCell::new(values_map)),
+                            rc!(RefCell::new(functions_map)),
+                            None,
+                        )))));
                 }
                 Inst::MAKE_CLASS_CONSTRUCTOR(layout) => {
                     let name = self.pop();
@@ -830,12 +875,14 @@ impl VM {
 
                     let constructor = Some(boxed!(self.pop()));
 
-                    self.stack.push(Value::Class(rc!(RefCell::new(TClass::new(
-                        rc_str!(name.as_str(&mut [0; 4])),
-                        rc!(RefCell::new(values_map)),
-                        rc!(RefCell::new(functions_map)),
-                        constructor,
-                    )))));
+                    self.state
+                        .stack
+                        .push(Value::Class(rc!(RefCell::new(TClass::new(
+                            rc_str!(name.as_str(&mut [0; 4])),
+                            rc!(RefCell::new(values_map)),
+                            rc!(RefCell::new(functions_map)),
+                            constructor,
+                        )))));
                 }
                 Inst::INIT_CLASS(args) => {
                     let target = self.pop();
@@ -845,14 +892,14 @@ impl VM {
 
                         if let Some(constructor) = &c.borrow().constructor {
                             if let Value::Function(f) = constructor.as_ref().clone() {
-                                self.stack.push(obj.clone());
+                                self.state.stack.push(obj.clone());
                                 self.call_function(*f, args + 1);
                                 self.run(false, true);
                                 self.pop();
                             }
                         }
 
-                        self.stack.push(obj);
+                        self.state.stack.push(obj);
                     } else if let Value::StructDef(_) = target {
                         panic!(
                             "`new ...()` can only be used to construct classes.
@@ -872,7 +919,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                     let end = self.pop();
                     let start = self.pop();
 
-                    self.stack.push(Value::Range {
+                    self.state.stack.push(Value::Range {
                         start: boxed!(start),
                         end: boxed!(end),
                         step: boxed!(step),
@@ -884,7 +931,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                     let end = self.pop();
                     let start = self.pop();
 
-                    self.stack.push(Value::Range {
+                    self.state.stack.push(Value::Range {
                         start: boxed!(start),
                         end: boxed!(end),
                         step: boxed!(step),
@@ -907,23 +954,27 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                     if !handled {
                         match (a, b) {
                             (Value::Number(a), Value::Number(b)) => {
-                                self.stack.push(Value::Number(a + b))
+                                self.state.stack.push(Value::Number(a + b))
                             }
                             (Value::Number(a), Value::Bool(b)) => {
-                                self.stack.push(Value::Number(*a + *b as i32 as f64))
+                                self.state.stack.push(Value::Number(*a + *b as i32 as f64))
                             }
                             (Value::Bool(b), Value::Number(a)) => {
-                                self.stack.push(Value::Number(*a + *b as i32 as f64))
+                                self.state.stack.push(Value::Number(*a + *b as i32 as f64))
                             }
-                            (Value::String(a), Value::String(b)) => self.stack.push(Value::String(
-                                TString::new(format!("{}{}", a.to_string(), b.to_string())),
-                            )),
-                            (Value::String(a), Value::Char(b)) => self.stack.push(Value::String(
-                                TString::new(format!("{}{}", a.to_string(), b)),
-                            )),
-                            (Value::Char(a), Value::String(b)) => self.stack.push(Value::String(
-                                TString::new(format!("{}{}", a, b.to_string())),
-                            )),
+                            (Value::String(a), Value::String(b)) => {
+                                self.state.stack.push(Value::String(TString::new(format!(
+                                    "{}{}",
+                                    a.to_string(),
+                                    b.to_string()
+                                ))))
+                            }
+                            (Value::String(a), Value::Char(b)) => self.state.stack.push(
+                                Value::String(TString::new(format!("{}{}", a.to_string(), b))),
+                            ),
+                            (Value::Char(a), Value::String(b)) => self.state.stack.push(
+                                Value::String(TString::new(format!("{}{}", a, b.to_string()))),
+                            ),
 
                             (a, b) => panic!("Cannot add {} and {}", a.get_type(), b.get_type()),
                         }
@@ -943,7 +994,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
 
                     if !handled {
                         if let (Value::Number(a), Value::Number(b)) = (a, b) {
-                            self.stack.push(Value::Number(a - b));
+                            self.state.stack.push(Value::Number(a - b));
                         } else {
                             panic!("Cannot subtract {} by {}", a.get_type(), b.get_type());
                         }
@@ -963,12 +1014,14 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
 
                     if !handled {
                         if let (Value::Number(a), Value::Number(b)) = (a, b) {
-                            self.stack.push(Value::Number(a * b));
+                            self.state.stack.push(Value::Number(a * b));
                         } else if let (Value::String(a), Value::Number(b)) = (a, b) {
-                            self.stack
+                            self.state
+                                .stack
                                 .push(Value::String(TString::new(a.0.repeat(*b as usize))));
                         } else if let (Value::Number(a), Value::String(b)) = (a, b) {
-                            self.stack
+                            self.state
+                                .stack
                                 .push(Value::String(TString::new(b.0.repeat(*a as usize))));
                         } else if let (Value::List(list), Value::Number(count)) = (a, b) {
                             let values = list.values.borrow();
@@ -978,7 +1031,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                                 .take(values.len() * (*count as usize))
                                 .cloned()
                                 .collect();
-                            self.stack.push(Value::List(repeated.into()));
+                            self.state.stack.push(Value::List(repeated.into()));
                         } else if let (Value::Number(count), Value::List(list)) = (a, b) {
                             let values = list.values.borrow();
                             let repeated: Vec<_> = values
@@ -987,7 +1040,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                                 .take(values.len() * (*count as usize))
                                 .cloned()
                                 .collect();
-                            self.stack.push(Value::List(repeated.into()));
+                            self.state.stack.push(Value::List(repeated.into()));
                         } else {
                             panic!("Cannot multiply `{}` with `{}`", a.get_type(), b.get_type());
                         }
@@ -1010,7 +1063,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                             if *b == 0.0 {
                                 panic!("Cannot divide by Zero");
                             } else {
-                                self.stack.push(Value::Number(a / b));
+                                self.state.stack.push(Value::Number(a / b));
                             }
                         } else {
                             panic!("Cannot divide `{}` by `{}`", a.get_type(), b.get_type());
@@ -1031,7 +1084,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
 
                     if !handled {
                         if let (Value::Number(a), Value::Number(b)) = (a, b) {
-                            self.stack.push(Value::Number(a.powf(*b)));
+                            self.state.stack.push(Value::Number(a.powf(*b)));
                         } else {
                             panic!("Cannot POW `{}` and `{}`", a.get_type(), b.get_type());
                         }
@@ -1051,7 +1104,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
 
                     if !handled {
                         if let (Value::Number(a), Value::Number(b)) = (a, b) {
-                            self.stack.push(Value::Number(a.rem_euclid(*b)));
+                            self.state.stack.push(Value::Number(a.rem_euclid(*b)));
                         } else {
                             panic!("Cannot MOD `{}` and `{}`", a.get_type(), b.get_type());
                         }
@@ -1060,11 +1113,11 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
 
                 Inst::NEG => {
                     let num = self.pop().as_number("arithmetic (negation)");
-                    self.stack.push(Value::Number(-num));
+                    self.state.stack.push(Value::Number(-num));
                 }
                 Inst::POS => {
                     let num = self.pop().as_number("arithmetic (positation)");
-                    self.stack.push(Value::Number(num));
+                    self.state.stack.push(Value::Number(num));
                 }
 
                 Inst::EQ => {
@@ -1084,7 +1137,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                         (a, b) => a == b,
                     };
 
-                    self.stack.push(Value::Bool(result));
+                    self.state.stack.push(Value::Bool(result));
                 }
                 Inst::NEQ => {
                     let result = match self.pop_two() {
@@ -1101,11 +1154,11 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                         (a, b) => a != b,
                     };
 
-                    self.stack.push(Value::Bool(result));
+                    self.state.stack.push(Value::Bool(result));
                 }
                 Inst::GT => {
                     if let (Value::Number(a), Value::Number(b)) = self.pop_two() {
-                        self.stack.push(Value::Bool(a > b));
+                        self.state.stack.push(Value::Bool(a > b));
                     } else {
                         panic!("GT expects numbers");
                     }
@@ -1113,21 +1166,21 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                 Inst::LT => {
                     let (a, b) = self.pop_two();
                     if let (Value::Number(a), Value::Number(b)) = (&a, &b) {
-                        self.stack.push(Value::Bool(a < b));
+                        self.state.stack.push(Value::Bool(a < b));
                     } else {
                         panic!("LT expects numbers, got {a:?} and {b:?}");
                     }
                 }
                 Inst::GE => {
                     if let (Value::Number(a), Value::Number(b)) = self.pop_two() {
-                        self.stack.push(Value::Bool(a >= b));
+                        self.state.stack.push(Value::Bool(a >= b));
                     } else {
                         panic!("GE expects numbers");
                     }
                 }
                 Inst::LE => {
                     if let (Value::Number(a), Value::Number(b)) = self.pop_two() {
-                        self.stack.push(Value::Bool(a <= b));
+                        self.state.stack.push(Value::Bool(a <= b));
                     } else {
                         panic!("LE expects numbers");
                     }
@@ -1135,16 +1188,20 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                 Inst::AND => {
                     let (a, b) = self.pop_two();
 
-                    self.stack.push(Value::Bool(a.is_truthy() && b.is_truthy()));
+                    self.state
+                        .stack
+                        .push(Value::Bool(a.is_truthy() && b.is_truthy()));
                 }
                 Inst::OR => {
                     let (a, b) = self.pop_two();
 
-                    self.stack.push(Value::Bool(a.is_truthy() || b.is_truthy()));
+                    self.state
+                        .stack
+                        .push(Value::Bool(a.is_truthy() || b.is_truthy()));
                 }
                 Inst::NOT => {
                     let res = self.pop().is_truthy();
-                    self.stack.push(Value::Bool(!res));
+                    self.state.stack.push(Value::Bool(!res));
                 }
                 Inst::IS_INSTANCE_OF => {
                     let result = match self.pop_two() {
@@ -1160,10 +1217,10 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                         _ => false,
                     };
 
-                    self.stack.push(Value::Bool(result));
+                    self.state.stack.push(Value::Bool(result));
                 }
 
-                Inst::LOAD_CONST(id) => self.stack.push(self.constants[*id as usize].clone()),
+                Inst::LOAD_CONST(id) => self.state.stack.push(self.constants[*id as usize].clone()),
                 Inst::STORE_GLOBAL(id) => {
                     let id = id;
                     let value = self.pop();
@@ -1178,41 +1235,43 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                     let found = self.globals.borrow().get(id).map(|(v, _)| v.clone());
 
                     let found = found.or_else(|| {
-                        let base = self.call_stack.last().map_or(0, |f| f.scope_base);
-                        self.locals[base..]
+                        let base = self.state.call_stack.last().map_or(0, |f| f.scope_base);
+                        self.state.locals[base..]
                             .iter()
                             .rev()
                             .find_map(|s| s.borrow().get(id).map(|(v, _)| v.clone()))
                     });
 
                     match found {
-                        Some(v) => self.stack.push(v),
+                        Some(v) => self.state.stack.push(v),
                         None => panic!("Global `{}` doesn't exist.", self.lookup_intern(*id)),
                     }
                 }
 
-                Inst::PUSH_SCOPE => self.locals.push(rc!(RefCell::new(HashMap::new()))),
+                Inst::PUSH_SCOPE => self.state.locals.push(rc!(RefCell::new(HashMap::new()))),
                 Inst::POP_SCOPE => {
-                    self.locals.pop();
+                    self.state.locals.pop();
                 }
                 Inst::STORE_LOCAL { id, depth } => {
-                    if let Some(current_frame) = self.call_stack.last() {
+                    if let Some(current_frame) = self.state.call_stack.last() {
                         let id = id;
                         let depth = current_frame.scope_base + *depth as usize;
                         let value = self.pop();
-                        self.locals[depth].borrow_mut().insert(*id, (value, false));
+                        self.state.locals[depth]
+                            .borrow_mut()
+                            .insert(*id, (value, false));
                     } else {
                         panic!("Too little CallFrames in call_stack (STORE_LOCAL)")
                     }
                 }
                 Inst::LOAD_LOCAL { id, depth } => {
-                    if let Some(current_frame) = self.call_stack.last() {
-                        if let Some((val, _)) = self.locals
+                    if let Some(current_frame) = self.state.call_stack.last() {
+                        if let Some((val, _)) = self.state.locals
                             [current_frame.scope_base + *depth as usize]
                             .borrow()
                             .get(&id)
                         {
-                            self.stack.push(val.clone());
+                            self.state.stack.push(val.clone());
                         } else {
                             panic!(
                                 "Unknown local variable at depth {}: {}",
@@ -1225,11 +1284,13 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                     }
                 }
                 Inst::STORE_LOCAL_CONST { id, depth } => {
-                    if let Some(current_frame) = self.call_stack.last() {
+                    if let Some(current_frame) = self.state.call_stack.last() {
                         let id = id;
                         let depth = current_frame.scope_base + *depth as usize;
                         let value = self.pop();
-                        self.locals[depth].borrow_mut().insert(*id, (value, true));
+                        self.state.locals[depth]
+                            .borrow_mut()
+                            .insert(*id, (value, true));
                     } else {
                         panic!("Too little CallFrames in call_stack (LOAD_LOCAL)")
                     }
@@ -1238,7 +1299,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                 Inst::LOAD(name) => {
                     let mut found = None;
 
-                    for scope in self.locals.iter().rev() {
+                    for scope in self.state.locals.iter().rev() {
                         if let Some(val) = scope.borrow().get(&name) {
                             found = Some(val.clone());
                             break;
@@ -1246,9 +1307,9 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                     }
 
                     if let Some((val, _)) = found {
-                        self.stack.push(val);
+                        self.state.stack.push(val);
                     } else if let Some((val, _)) = self.globals.borrow_mut().get(&name) {
-                        self.stack.push(val.clone());
+                        self.state.stack.push(val.clone());
                     } else {
                         panic!(
                             "Unknown local/global variable: {}",
@@ -1260,7 +1321,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                     let new_value = self.pop();
 
                     'set: {
-                        for scope in self.locals.iter().rev() {
+                        for scope in self.state.locals.iter().rev() {
                             if let Some((value, is_const)) = scope.borrow_mut().get_mut(id) {
                                 if *is_const {
                                     panic!("Cannot set constant `{}`", self.lookup_intern(*id));
@@ -1298,12 +1359,12 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                     }
                 }
                 Inst::SET_LOCAL { id, scope_idx } => {
-                    if let Some(current_frame) = self.call_stack.last() {
+                    if let Some(current_frame) = self.state.call_stack.last() {
                         let depth = current_frame.scope_base + *scope_idx as usize;
                         let new_value = self.pop();
 
                         if let Some((value, is_const)) =
-                            self.locals[depth].borrow_mut().get_mut(&id)
+                            self.state.locals[depth].borrow_mut().get_mut(&id)
                         {
                             if *is_const {
                                 panic!("Cannot set constant local `{}`", self.lookup_intern(*id))
@@ -1323,7 +1384,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                 Inst::SET_UPVALUE { id, scope_idx } => {
                     let new_value = self.pop();
 
-                    if let Some(current_frame) = self.call_stack.last() {
+                    if let Some(current_frame) = self.state.call_stack.last() {
                         if let Some((value, is_const)) = current_frame.upvalues[*scope_idx as usize]
                             .borrow_mut()
                             .get_mut(&id)
@@ -1345,28 +1406,28 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                 }
 
                 Inst::MAKE_CLOSURE(layout) => {
-                    let frame_base = self.call_stack.last().unwrap().scope_base;
+                    let frame_base = self.state.call_stack.last().unwrap().scope_base;
 
                     let upvalues = layout
                         .captures
                         .iter()
-                        .map(|&i| Rc::clone(&self.locals[frame_base + i as usize]))
+                        .map(|&i| Rc::clone(&self.state.locals[frame_base + i as usize]))
                         .collect();
 
-                    self.stack.push(Value::Function(boxed!(TFunction {
+                    self.state.stack.push(Value::Function(boxed!(TFunction {
                         entry: layout.entry as usize,
                         upvalues,
                         handler: None,
                         this: None,
                         target: None,
-                        module: Some(self.call_stack.last().unwrap().module.clone()),
+                        module: Some(self.state.call_stack.last().unwrap().module.clone()),
                     })));
                 }
                 Inst::LOAD_UPVALUE { scope_idx, id } => {
-                    if let Some(frame) = self.call_stack.last() {
+                    if let Some(frame) = self.state.call_stack.last() {
                         let scope = &frame.upvalues[*scope_idx as usize];
                         if let Some((val, _)) = scope.borrow().get(&id) {
-                            self.stack.push(val.clone());
+                            self.state.stack.push(val.clone());
                         } else {
                             panic!("Unknown upvalue: {}", self.lookup_intern(*id));
                         }
@@ -1375,29 +1436,29 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
 
                 Inst::JUMP(idx) => {
                     let target = *idx as usize;
-                    self.iterators.retain(|iter| target < iter.end);
-                    self.pos = target;
+                    self.state.iterators.retain(|iter| target < iter.end);
+                    self.state.pos = target;
 
                     continue;
                 }
                 Inst::JUMP_IF_FALSE(idx) => {
                     let idx = idx;
                     if !self.pop().is_truthy() {
-                        self.pos = *idx as usize;
+                        self.state.pos = *idx as usize;
                         continue;
                     }
                 }
                 Inst::JUMP_IF_TRUE(idx) => {
                     let idx = idx;
                     if self.pop().is_truthy() {
-                        self.pos = *idx as usize;
+                        self.state.pos = *idx as usize;
                         continue;
                     }
                 }
                 Inst::JUMP_IF_NOT_NIL(idx) => {
                     let idx = idx;
                     if self.pop() != Value::NIL {
-                        self.pos = *idx as usize;
+                        self.state.pos = *idx as usize;
                         continue;
                     }
                 }
@@ -1412,6 +1473,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                         self.call_function(*f, *arg_count);
 
                         if should_skip {
+                            code = self.instructions.clone();
                             continue;
                         }
                     } else {
@@ -1422,21 +1484,24 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                                 let value = &args[0];
 
                                 match value {
-                                    Value::Number(x) => self.stack.push(Value::Number(*x)),
+                                    Value::Number(x) => self.state.stack.push(Value::Number(*x)),
 
-                                    Value::Bool(x) => {
-                                        self.stack.push(Value::Number(if *x { 1.0 } else { 0.0 }))
-                                    }
+                                    Value::Bool(x) => self.state.stack.push(Value::Number(if *x {
+                                        1.0
+                                    } else {
+                                        0.0
+                                    })),
 
                                     Value::Char(x) => {
-                                        self.stack.push(Value::Number(*x as u32 as f64))
+                                        self.state.stack.push(Value::Number(*x as u32 as f64))
                                     }
 
-                                    Value::String(x) => {
-                                        self.stack.push(Value::Number(x.0.parse::<f64>().expect(
-                                            &format!("Could not convert `{}` to number", x.0),
-                                        )))
-                                    }
+                                    Value::String(x) => self.state.stack.push(Value::Number(
+                                        x.0.parse::<f64>().expect(&format!(
+                                            "Could not convert `{}` to number",
+                                            x.0
+                                        )),
+                                    )),
 
                                     _ => panic!("Cannot cast {value:?} to number"),
                                 }
@@ -1445,16 +1510,17 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                             Value::Type(TypeValue::Char) => {
                                 let value = &args[0];
                                 match value {
-                                    Value::Number(x) => self.stack.push(Value::Char(
+                                    Value::Number(x) => self.state.stack.push(Value::Char(
                                         char::from_u32(*x as u32)
                                             .expect(&format!("Could not convert `{x}` to char")),
                                     )),
 
-                                    Value::String(x) => {
-                                        self.stack.push(Value::Char(x.0.chars().next().unwrap()))
-                                    }
+                                    Value::String(x) => self
+                                        .state
+                                        .stack
+                                        .push(Value::Char(x.0.chars().next().unwrap())),
 
-                                    Value::Char(x) => self.stack.push(Value::Char(*x)),
+                                    Value::Char(x) => self.state.stack.push(Value::Char(*x)),
 
                                     _ => panic!("Cannot cast {value:?} to char"),
                                 }
@@ -1464,10 +1530,10 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                                 let value = &args[0];
                                 if let Value::Number(x) = value {
                                     if *x == 0.0 {
-                                        self.stack.push(Value::Bool(false))
+                                        self.state.stack.push(Value::Bool(false))
                                     }
                                 }
-                                self.stack.push(Value::Bool(value.is_truthy()))
+                                self.state.stack.push(Value::Bool(value.is_truthy()))
                             }
 
                             Value::Type(TypeValue::String) => {
@@ -1479,17 +1545,17 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                                         .borrow()
                                         .get(&hash_u64!("__tostring__"))
                                 {
-                                    self.stack.push(args[0].clone());
+                                    self.state.stack.push(args[0].clone());
                                     self.call_function(*func.clone(), 1);
                                     self.run(false, true);
                                 } else {
-                                    self.stack.push(Value::string(&args[0]));
+                                    self.state.stack.push(Value::string(&args[0]));
                                 }
                             }
 
                             Value::Type(TypeValue::List) => {
                                 if args.len() == 0 {
-                                    self.stack.push(Value::List(TList::empty()));
+                                    self.state.stack.push(Value::List(TList::empty()));
                                 } else {
                                     let mut new_list = None;
                                     let value = &args[0];
@@ -1511,7 +1577,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                                     }
 
                                     if let Some(new_list) = new_list {
-                                        self.stack.push(Value::List(new_list));
+                                        self.state.stack.push(Value::List(new_list));
                                     } else {
                                         panic!(
                                             "Cannot convert to list. Improper arguments received."
@@ -1520,13 +1586,15 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                                 }
                             }
 
-                            _ => panic!("({}) Tried calling non-function: {func:?}", self.pos),
+                            _ => {
+                                panic!("({}) Tried calling non-function: {func:?}", self.state.pos)
+                            }
                         }
                     }
                 }
                 Inst::FAST_CALL(func, args) => {
                     let value = self.fast_call(*func, *args);
-                    self.stack.push(value);
+                    self.state.stack.push(value);
                 }
                 Inst::FAST_CALL_VOID(func, args) => {
                     self.fast_call(*func, *args);
@@ -1534,26 +1602,28 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                 Inst::RETURN(has_value) => {
                     let result = if *has_value { self.pop() } else { Value::NIL };
 
-                    if let Some(frame) = self.call_stack.last() {
-                        self.pos = *&frame.return_addr;
-                        self.locals.truncate(frame.scope_base);
+                    if let Some(frame) = self.state.call_stack.last() {
+                        self.state.pos = *&frame.return_addr;
+                        self.state.locals.truncate(frame.scope_base);
 
-                        self.stack
+                        self.state
+                            .stack
                             .truncate(frame.stack_len - frame.args_count as usize);
-                        self.stack.push(result);
+                        self.state.stack.push(result);
 
-                        self.call_stack.pop();
+                        self.state.call_stack.pop();
 
-                        if let Some(frame) = self.call_stack.last() {
+                        if let Some(frame) = self.state.call_stack.last() {
                             let module = frame.module.clone();
                             self.instructions = module.borrow().instructions.clone();
+                            code = self.instructions.clone();
                             self.globals = module.borrow().globals.clone();
                         } else {
                             break;
                         }
                     } else {
-                        self.stack.push(result);
-                        self.locals.pop();
+                        self.state.stack.push(result);
+                        self.state.locals.pop();
                         break;
                     }
                     if stop_at_return {
@@ -1566,7 +1636,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                     let target = self.pop();
 
                     let value = target.get_member(self, &member, *is_static);
-                    self.stack.push(value);
+                    self.state.stack.push(value);
                 }
                 Inst::SET_PROP(is_static) => {
                     let member = self.pop();
@@ -1579,7 +1649,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                     let target = self.pop();
 
                     let value = target.get_member_id(self, &id, *is_static);
-                    self.stack.push(value);
+                    self.state.stack.push(value);
                 }
                 Inst::SET_PROP_BY_ID(id, is_static) => {
                     let mut target = self.pop();
@@ -1593,13 +1663,13 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
 
                     if let Value::String(s) = &value {
                         let chars: Vec<Value> = s.0.chars().map(|c| Value::Char(c)).collect();
-                        self.iterators.push(IteratorFrame {
+                        self.state.iterators.push(IteratorFrame {
                             value: Value::List(TList::new_tuple(rc!(RefCell::new(chars)))),
                             idx: 0,
                             end: *end as usize,
                         }); // or a dedicated variant
                     } else {
-                        self.iterators.push(IteratorFrame {
+                        self.state.iterators.push(IteratorFrame {
                             value,
                             idx: 0,
                             end: *end as usize,
@@ -1607,25 +1677,25 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                     }
                 }
                 Inst::FOR_ITER(jump_end) => {
-                    let target_idx = self.iterators.len() - 1;
-                    let IteratorFrame { value, idx, .. } = &mut self.iterators[target_idx];
+                    let target_idx = self.state.iterators.len() - 1;
+                    let IteratorFrame { value, idx, .. } = &mut self.state.iterators[target_idx];
 
                     if let Value::List(list) = value {
                         if *idx < list.values.borrow().len() {
-                            self.stack.push(list.values.borrow()[*idx].clone());
+                            self.state.stack.push(list.values.borrow()[*idx].clone());
                             *idx += 1;
                         } else {
-                            self.iterators.pop();
-                            self.pos = *jump_end as usize;
+                            self.state.iterators.pop();
+                            self.state.pos = *jump_end as usize;
                             continue;
                         }
                     } else if let Value::Tuple(list) = value {
                         if *idx < list.values.borrow().len() {
-                            self.stack.push(list.values.borrow()[*idx].clone());
+                            self.state.stack.push(list.values.borrow()[*idx].clone());
                             *idx += 1;
                         } else {
-                            self.iterators.pop();
-                            self.pos = *jump_end as usize;
+                            self.state.iterators.pop();
+                            self.state.pos = *jump_end as usize;
                             continue;
                         }
                     } else if let Value::Range {
@@ -1656,12 +1726,12 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                         };
 
                         if is_within_bounds {
-                            self.stack.push(Value::Number(current_value));
+                            self.state.stack.push(Value::Number(current_value));
                             *idx += 1;
                         } else {
                             // Range exhausted
-                            self.iterators.pop();
-                            self.pos = *jump_end as usize;
+                            self.state.iterators.pop();
+                            self.state.pos = *jump_end as usize;
                             continue;
                         }
                     } else {
@@ -1686,19 +1756,19 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                         (a, b) => a == b,
                     };
 
-                    self.stack.push(Value::Bool(result));
+                    self.state.stack.push(Value::Bool(result));
                 }
 
                 Inst::CONCAT_STR(n) => {
                     let values = (0..*n)
                         .map(|_| self.pop().to_string(false))
                         .collect::<String>();
-                    self.stack.push(Value::String(TString::new(values)))
+                    self.state.stack.push(Value::String(TString::new(values)))
                 }
 
                 // MODULES
                 Inst::EXPORT(id) => {
-                    let call_frame = self.call_stack.last().unwrap();
+                    let call_frame = self.state.call_stack.last().unwrap();
                     let module = call_frame.module.clone();
 
                     module.borrow_mut().exports.insert(*id);
@@ -1714,11 +1784,11 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                             let globals_buf = self.globals.clone();
                             self.globals = module.borrow().globals.clone();
 
-                            let old_pos = self.pos;
-                            self.call_stack.push(CallFrame {
-                                scope_base: self.locals.len(),
+                            let old_pos = self.state.pos;
+                            self.state.call_stack.push(CallFrame {
+                                scope_base: self.state.locals.len(),
                                 return_addr: old_pos,
-                                stack_len: self.stack.len(),
+                                stack_len: self.state.stack.len(),
                                 args_count: 0,
                                 upvalues: Vec::new(),
                                 module: module.clone(),
@@ -1730,17 +1800,18 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                                 module.instructions.clone()
                             };
                             self.instructions = mod_instructions;
-                            self.pos = 0;
+                            self.state.pos = 0;
 
                             self.run(false, false);
 
-                            self.call_stack.pop();
-                            self.pos = old_pos;
+                            self.state.call_stack.pop();
+                            self.state.pos = old_pos;
                             self.globals = globals_buf;
                             self.instructions = buf;
+                            code = self.instructions.clone();
                         }
 
-                        self.stack.push(Value::Module(module.clone()))
+                        self.state.stack.push(Value::Module(module.clone()))
                     } else {
                         panic!("Tried loading unknown module");
                     }
@@ -1763,14 +1834,28 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                         _ => panic!("Cannot use wildcard import on `{}`", target.get_type()),
                     };
 
-                    self.locals
+                    self.state
+                        .locals
                         .last()
                         .expect("no local scope")
                         .borrow_mut()
                         .extend(env);
                 }
 
-                _ => panic!("Unimplemented instruction ({}): {current:?}", self.pos),
+				// Multi-threading
+				Inst::YIELD => {
+					// Takes a thread object and switches to that thread and runs it
+					todo!("Inst::YIELD hasn't been added yet")
+				},
+				Inst::SPAWN => {
+					// takes a function from the stack, creates a new ExecState, and adds it to parked
+					todo!("Inst::SPAWN hasn't been added yet")
+				}
+
+                _ => panic!(
+                    "Unimplemented instruction ({}): {current:?}",
+                    self.state.pos
+                ),
             }
 
             self.advance();

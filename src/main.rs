@@ -4,9 +4,7 @@ use crate::{
     virtual_machine::vm::VM,
 };
 use std::{
-    cell::RefCell,
-    io::Write,
-    panic::{AssertUnwindSafe, catch_unwind},
+    io::Write, panic::{AssertUnwindSafe, catch_unwind}, sync::Arc,
 };
 #[allow(unused)]
 use std::{error::Error, fs, rc::Rc};
@@ -46,6 +44,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut ast = AST::new(nodes);
     if args.contains(&"opt".to_string()) {
         ast.optimize();
+        ast.optimize();
     }
     let nodes = ast.nodes;
 
@@ -76,7 +75,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
         if args.contains(&"opt".to_string()) || args.contains(&"no_debug".to_string()) {
             vm.constants = compiler.constants.clone();
-            vm.instructions = rc!(RefCell::new(compiler.instructions.clone()));
+            vm.instructions = Arc::from(compiler.instructions.clone());
             vm.intern_table = compiler.intern_table.clone();
 
             if args.contains(&"inst".to_string())
@@ -94,6 +93,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
             if args.contains(&"opt".to_string()) {
                 compiler.optimize();
+                compiler.optimize();
             }
         }
 
@@ -106,7 +106,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
         vm.modules = compiler.modules;
         vm.constants = compiler.constants;
-        vm.instructions = rc!(RefCell::new(compiler.instructions));
+        vm.instructions = Arc::from(compiler.instructions);
         vm.intern_table = compiler.intern_table;
     }
 
@@ -141,11 +141,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
 
         if args.contains(&"trace".to_string()) {
-            if vm.pos < instructions_clone.borrow().len() {
+            if vm.state.pos < instructions_clone.len() {
                 println!(
                     "\nLast Instruction ({}): {:?}",
-                    vm.pos,
-                    instructions_clone.borrow()[vm.pos]
+                    vm.state.pos,
+                    instructions_clone[vm.state.pos]
                 );
             } else {
                 println!("\nCompleted all instructions")
@@ -153,7 +153,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
 
         if args.contains(&"stack".to_string()) {
-            println!("\nStack: {:?}", vm.stack);
+            println!("\nStack: {:?}", vm.state.stack);
         }
     }
 
