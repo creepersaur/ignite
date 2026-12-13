@@ -1912,6 +1912,7 @@ impl Parser {
                     TokenKind::ENUM => this.parse_enum(),
                     TokenKind::STRUCT => this.parse_struct_def(),
                     TokenKind::CLASS => this.parse_class_def(),
+                    TokenKind::NAMESPACE => this.parse_namespace(),
 
                     _ => {
                         return Err(format!(

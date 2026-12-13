@@ -420,7 +420,7 @@ impl Compiler {
             } => self.compile_class_def(name, let_statements, functions, constructor, false),
             Node::ClassInit { target, parameters } => self.compile_class_init(target, parameters),
 
-            Node::Namespace { name, items } => self.compile_namespace(name, items),
+            Node::Namespace { name, items } => self.compile_namespace(name, items, false),
             Node::UsingStatement {
                 sequence,
                 imports,
@@ -1620,7 +1620,7 @@ impl Compiler {
             .push(Inst::INIT_CLASS(parameters.len() as u16));
     }
 
-    pub fn compile_namespace(&mut self, name: &String, items: &Vec<Node>) {
+    pub fn compile_namespace(&mut self, name: &String, items: &Vec<Node>, is_lambda: bool) {
         let mut fields = vec![];
 
         for i in items {
@@ -1636,6 +1636,7 @@ impl Compiler {
                 Node::EnumDef { name, .. } => fields.push((hash_u64!(&name), false)),
                 Node::StructDef { name, .. } => fields.push((hash_u64!(&name), false)),
                 Node::ClassDef { name, .. } => fields.push((hash_u64!(&name), false)),
+                Node::Namespace { name, .. } => fields.push((hash_u64!(&name), false)),
 
                 _ => panic!("Unknown namespace node, could not get field"),
             }
@@ -1659,16 +1660,20 @@ impl Compiler {
                     ..
                 } => self.compile_class_def(name, let_statements, functions, constructor, true),
 
+                Node::Namespace { name, items } => self.compile_namespace(name, items, true),
+
                 _ => self.compile_node(i),
             }
         }
 
         self.instructions.push(Inst::NAMESPACE(NamespaceLayout {
             name: name.into(),
-            fields,
+            fields: fields.iter().rev().map(|x| *x).collect(),
         }));
 
-        self.emit_store_local(name, false);
+        if !is_lambda {
+            self.emit_store_local(name, false);
+        }
     }
 }
 

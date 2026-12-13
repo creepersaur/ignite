@@ -1,0 +1,13 @@
+export namespace Foods {
+	namespace Cookie {
+		fn eat() -> string {
+			"eating cookie"
+		}
+	}
+
+	namespace Cake {
+		fn eat() -> string {
+			"eating cake"
+		}
+	}
+}

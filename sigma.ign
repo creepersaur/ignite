@@ -1,7 +1,4 @@
-namespace Cookie {
-	fn eat() -> string {
-		"eating cookie"
-	}
-}
+import Foods from "foods"
 
-println(Cookie::eat())
+println(Foods.Cookie.eat())
+println(Foods.Cake.eat())
