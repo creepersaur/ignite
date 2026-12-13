@@ -1268,7 +1268,6 @@ impl Parser {
                     {
                         self.advance()?;
                         let new_name = self.expect_and_consume(TokenKind::Identifier)?;
-
                         alias = Some(new_name.get_text(&self.source));
                     }
 
@@ -1292,6 +1291,18 @@ impl Parser {
                 if matches!(next.kind, TokenKind::NEWLINE | TokenKind::SEMI) {
                     self.advance()?;
                     break;
+                } else if next.kind == TokenKind::AS {
+                    self.advance()?;
+                    let new_name = self.expect_and_consume(TokenKind::Identifier)?;
+                    if let Some(last) = sequence.pop() {
+                        imports.push((last, Some(new_name.get_text(&self.source))));
+                    }
+                    if let Ok(term) = self.current()
+                        && matches!(term.kind, TokenKind::NEWLINE | TokenKind::SEMI)
+                    {
+                        self.advance()?;
+                    }
+                    break;
                 } else if matches!(next.kind, TokenKind::DOUBLECOLON | TokenKind::DOT) {
                     self.advance()?;
                     if let Ok(next) = self.current()
@@ -1299,6 +1310,11 @@ impl Parser {
                     {
                         wildcard = true;
                         self.advance()?;
+                        if let Ok(term) = self.current()
+                            && matches!(term.kind, TokenKind::NEWLINE | TokenKind::SEMI)
+                        {
+                            self.advance()?;
+                        }
                         break;
                     }
                     continue;

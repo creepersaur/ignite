@@ -1,4 +1,4 @@
 import Foods from "foods"
+using Foods::Fried as blud
 
-println(Foods.Cookie.eat())
-println(Foods.Cake.eat())
+println(blud)

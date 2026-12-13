@@ -1,13 +1,19 @@
 export namespace Foods {
-	namespace Cookie {
-		fn eat() -> string {
-			"eating cookie"
-		}
+	namespace Fried {
+		class Chips {}
 	}
 
-	namespace Cake {
-		fn eat() -> string {
-			"eating cake"
+	namespace Baked {
+		class Cookie {
+			fn eat() -> string {
+				print("eating cookie")
+			}
+		}
+
+		class Cake {
+			fn eat() -> string {
+				print("eating cake")
+			}
 		}
 	}
 }
