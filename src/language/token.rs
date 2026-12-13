@@ -55,6 +55,7 @@ pub enum TokenKind {
     ELSE,
     CLASS,
     CONSTRUCTOR,
+    NAMESPACE,
     NEW,
     IS,
     MATCH,

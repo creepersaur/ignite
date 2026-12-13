@@ -30,6 +30,15 @@ impl TNamespace {
     pub fn set_const(&mut self, name: &str, value: Value) {
         self.env.insert(hash_u64!(name), (value, true));
     }
+
+    #[allow(unused)]
+    pub fn set_id(&mut self, id: u64, value: Value) {
+        self.env.insert(id, (value, false));
+    }
+
+    pub fn set_const_id(&mut self, id: u64, value: Value) {
+        self.env.insert(id, (value, true));
+    }
 }
 
 impl PartialEq for TNamespace {

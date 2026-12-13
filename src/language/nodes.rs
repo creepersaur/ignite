@@ -72,23 +72,11 @@ pub enum Node {
     },
 
     // STATEMENTS
-    Exported(Box<Node>),
-    ImportStatement {
-        files: Vec<(String, Option<String>)>,
-        pop_module: bool,
-    },
-
     LetStatement {
         names: Vec<Rc<String>>,
         values: Vec<Option<Box<Node>>>,
         is_const: bool,
     },
-    UsingStatement {
-        sequence: Vec<String>,
-        imports: Vec<(String, Option<String>)>,
-        wildcard: bool,
-    },
-
     SetVariable {
         target: Box<Node>,
         value: Box<Node>,
@@ -149,6 +137,10 @@ pub enum Node {
         elifs: Vec<(Node, Node)>,
         else_block: Option<Box<Node>>,
     },
+    MatchStatement {
+        expr: Box<Node>,
+        branches: Vec<(Node, Node)>,
+    },
 
     // Class stuff
     ClassDef {
@@ -185,9 +177,20 @@ pub enum Node {
         items: Vec<(String, Node)>,
     },
 
-    MatchStatement {
-        expr: Box<Node>,
-        branches: Vec<(Node, Node)>,
+
+	Namespace {
+		name: String,
+		items: Vec<Node>,
+	},
+    UsingStatement {
+        sequence: Vec<String>,
+        imports: Vec<(String, Option<String>)>,
+        wildcard: bool,
+    },
+    Exported(Box<Node>),
+    ImportStatement {
+        files: Vec<(String, Option<String>)>,
+        pop_module: bool,
     },
 }
 

@@ -1,9 +1,6 @@
 use crate::{
-    compiler::native_functions::NativeFunction,
-    virtual_machine::{
-        chunk::Chunk,
-        inst::{ClosureLayout, Inst},
-        libs::{
+    compiler::native_functions::NativeFunction, virtual_machine::{
+        chunk::Chunk, inst::{ClosureLayout, Inst, NamespaceLayout}, libs::{
             lib::Library,
             namespaces::{
                 classes::{directory::directory_lib::DirectoryLib, file::file_lib::FileLib},
@@ -17,10 +14,7 @@ use crate::{
                 dict_lib::DictLib, enum_lib::EnumLib, list_lib::ListLib, string_lib::StringLib,
                 tuple_lib::TupleLib, type_lib::TypeValue,
             },
-        },
-        modules::Module,
-        namespaces::standard_namespace::load_standard_namespace,
-        types::{
+        }, modules::Module, namespaces::{namespace::TNamespace, standard_namespace::load_standard_namespace}, types::{
             classes::{class::TClass, class_object::TClassObject},
             dict::TDict,
             enums::r#enum::TEnum,
@@ -28,8 +22,7 @@ use crate::{
             list::TList,
             string::TString,
             r#struct::TStruct,
-        },
-        value::Value,
+        }, value::Value,
     },
 };
 use core::panic;
@@ -634,7 +627,7 @@ impl VM {
     pub fn switch_to(&mut self, id: usize, code: &mut Arc<[Inst]>) {
         std::mem::swap(&mut self.state, &mut self.parked[id]);
 
-		let module = self.state.call_stack.last().unwrap().module.clone();
+        let module = self.state.call_stack.last().unwrap().module.clone();
         self.instructions = module.borrow().instructions.clone();
         self.globals = module.borrow().globals.clone();
 
@@ -1767,6 +1760,22 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                 }
 
                 // MODULES
+                Inst::NAMESPACE(layout) => {
+					let NamespaceLayout { name, fields } = layout;
+                    let mut namespace = TNamespace::new(&*name, false);
+
+					for (id, is_const) in fields {
+						if *is_const {
+							namespace.set_const_id(*id, self.pop())
+						} else {
+							namespace.set_id(*id, self.pop())
+						}
+					}
+
+                    self.state
+                        .stack
+                        .push(Value::Namespace(rc!(RefCell::new(namespace))));
+                }
                 Inst::EXPORT(id) => {
                     let call_frame = self.state.call_stack.last().unwrap();
                     let module = call_frame.module.clone();
@@ -1842,15 +1851,15 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                         .extend(env);
                 }
 
-				// Multi-threading
-				Inst::YIELD => {
-					// Takes a thread object and switches to that thread and runs it
-					todo!("Inst::YIELD hasn't been added yet")
-				},
-				Inst::SPAWN => {
-					// takes a function from the stack, creates a new ExecState, and adds it to parked
-					todo!("Inst::SPAWN hasn't been added yet")
-				}
+                // Multi-threading
+                Inst::YIELD => {
+                    // Takes a thread object and switches to that thread and runs it
+                    todo!("Inst::YIELD hasn't been added yet")
+                }
+                Inst::SPAWN => {
+                    // takes a function from the stack, creates a new ExecState, and adds it to parked
+                    todo!("Inst::SPAWN hasn't been added yet")
+                }
 
                 _ => panic!(
                     "Unimplemented instruction ({}): {current:?}",

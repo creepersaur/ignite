@@ -4,11 +4,14 @@ use core::panic;
 use std::{collections::HashMap, thread::current};
 
 use crate::{
-    boxed, language::{
+    boxed,
+    language::{
         lexer::Lexer,
         nodes::Node,
         token::{Token, TokenKind},
-    }, rc, virtual_machine::libs::types::type_lib::TypeValue,
+    },
+    rc,
+    virtual_machine::libs::types::type_lib::TypeValue,
 };
 
 type TokenResult = Result<Token, String>;
@@ -134,6 +137,7 @@ impl Parser {
         self.skip_new_lines_and_semi();
 
         match self.current()?.kind {
+            TokenKind::NAMESPACE => self.parse_namespace(),
             TokenKind::USING => self.parse_using(),
             TokenKind::EXPORT => self.parse_export(),
             TokenKind::IMPORT => self.parse_import(),
@@ -936,7 +940,7 @@ impl Parser {
             return Ok(Node::MemberAccess {
                 expr: boxed!(expr),
                 member: boxed!(Node::Symbol(member.get_text(&self.source).to_string())),
-				is_static: x.kind == TokenKind::DOUBLECOLON,
+                is_static: x.kind == TokenKind::DOUBLECOLON,
             });
         } else if x.kind == TokenKind::LBRACK {
             let member = self.parse_expression()?;
@@ -945,7 +949,7 @@ impl Parser {
             return Ok(Node::MemberAccess {
                 expr: boxed!(expr),
                 member: boxed!(member),
-				is_static: false,
+                is_static: false,
             });
         }
 
@@ -968,6 +972,7 @@ impl Parser {
                 TokenKind::CLASS => self.parse_class_def()?,
                 TokenKind::STRUCT => self.parse_struct_def()?,
                 TokenKind::ENUM => self.parse_enum()?,
+                TokenKind::NAMESPACE => self.parse_namespace()?,
 
                 _ => panic!("Unexpected export before parsing statement/expression"),
             })))
@@ -1003,8 +1008,8 @@ impl Parser {
 
                 files.push((path, alias));
             } else if let TokenKind::STAR = next.kind {
-				self.advance()?;
-				self.expect_and_consume(TokenKind::FROM);
+                self.advance()?;
+                self.expect_and_consume(TokenKind::FROM);
 
                 if let Ok(next) = self.current() {
                     if let TokenKind::StringLiteral(path) = next.kind {
@@ -1029,7 +1034,7 @@ impl Parser {
                         ));
                     }
                 }
-			} else if let TokenKind::Identifier = next.kind {
+            } else if let TokenKind::Identifier = next.kind {
                 let member = self.advance()?.get_text(&self.source);
 
                 let alias = if let Ok(check) = self.check_current(TokenKind::AS)
@@ -1887,5 +1892,39 @@ impl Parser {
         )?;
 
         Ok(Node::StructDef { name, fields })
+    }
+
+    fn parse_namespace(&mut self) -> NodeResult {
+        self.advance()?;
+
+        let name = self
+            .expect_and_consume(TokenKind::Identifier)?
+            .get_text(&self.source);
+
+        let mut items = vec![];
+
+        self.parse_surrounded(TokenKind::LBRACE, TokenKind::RBRACE, None, |this| {
+            if let Ok(current) = this.current() {
+                Ok(items.push(match current.kind {
+                    TokenKind::LET => this.parse_let(false, false),
+                    TokenKind::CONST => this.parse_const(false),
+                    TokenKind::FN => this.parse_function_def(false, false),
+                    TokenKind::ENUM => this.parse_enum(),
+                    TokenKind::STRUCT => this.parse_struct_def(),
+                    TokenKind::CLASS => this.parse_class_def(),
+
+                    _ => {
+                        return Err(format!(
+                            "Cannot use {:?} in a namespace environment",
+                            current.kind
+                        ));
+                    }
+                }?))
+            } else {
+                return Err("Expected RBRACE while parsing namespace, got [EOF]".into());
+            }
+        });
+
+        Ok(Node::Namespace { name, items })
     }
 }

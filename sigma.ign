@@ -1,1 +1,7 @@
-for i in 0..100_000 {}
+namespace Cookie {
+	fn eat() -> string {
+		"eating cookie"
+	}
+}
+
+println(Cookie::eat())

@@ -171,6 +171,7 @@ impl Lexer {
             "else" => ELSE,
             "class" => CLASS,
             "constructor" => CONSTRUCTOR,
+            "namespace" => NAMESPACE,
             "new" => NEW,
             "is" => IS,
             "match" => MATCH,

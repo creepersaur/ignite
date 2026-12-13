@@ -2,12 +2,18 @@ use crate::{
     boxed,
     compiler::native_functions::NativeFunction,
     hash_u64,
-    language::{lexer::Lexer, nodes::Node, parser::Parser, token::TokenKind},
+    language::{
+        lexer::Lexer,
+        nodes::Node::{self, FunctionDefinition},
+        parser::Parser,
+        token::TokenKind,
+    },
     patch, patch_execute, rc, rc_str,
     virtual_machine::{
         inst::{
             ClassLayout, ClosureLayout,
             Inst::{self, RANGE_EXCLUSIVE, RANGE_INCLUSIVE},
+            NamespaceLayout,
         },
         modules::Module,
         types::{list::TList, structdef::TStructDef},
@@ -316,22 +322,17 @@ impl Compiler {
                 false_expr,
             } => self.compile_ternary_op(condition, true_expr, false_expr),
 
-            Node::Exported(node) => self.compile_export(node),
-            Node::ImportStatement { files, pop_module } => self.compile_import(files, *pop_module),
-
             Node::LetStatement {
                 names,
                 values,
                 is_const,
             } => self.compile_let(names, &mut values.clone(), *is_const),
-
-            Node::UsingStatement {
-                sequence,
-                imports,
-                wildcard,
-            } => self.compile_using(sequence, imports, *wildcard),
-
             Node::SetVariable { target, value } => self.compile_set_variable(true, target, value),
+            Node::ShorthandAssignment {
+                token,
+                target,
+                value,
+            } => self.compile_shorthand_assignment(true, target, value, token),
 
             Node::MemberAccess {
                 expr,
@@ -339,13 +340,7 @@ impl Compiler {
                 is_static,
             } => self.compile_member_access(expr, member, *is_static),
 
-            Node::ShorthandAssignment {
-                token,
-                target,
-                value,
-            } => self.compile_shorthand_assignment(true, target, value, token),
-
-            Node::FunctionCall { target, args } => self.compile_function_call(target, args),
+            Node::Block { name, body } => self.compile_block(name, body, true),
 
             Node::FunctionDefinition {
                 name,
@@ -360,9 +355,9 @@ impl Compiler {
                 args,
                 *is_const,
                 block,
+                name.is_none(),
             ),
-
-            Node::ReturnStatement(value) => self.compile_return(value),
+            Node::FunctionCall { target, args } => self.compile_function_call(target, args),
 
             Node::IfStatement {
                 condition,
@@ -381,11 +376,9 @@ impl Compiler {
                 elifs,
                 else_block,
             ),
-
-            Node::Block { name, body } => self.compile_block(name, body, true),
+            Node::MatchStatement { expr, branches } => self.compile_match(expr, branches),
 
             Node::Loop { block } => self.compile_loop(block),
-
             Node::WhileLoop {
                 condition,
                 block,
@@ -396,11 +389,6 @@ impl Compiler {
                 block,
                 else_block,
             ),
-
-            Node::BreakStatement(value) => self.compile_break(value),
-
-            Node::ContinueStatement => self.compile_continue(),
-
             Node::ForLoop {
                 var_name,
                 expr,
@@ -414,12 +402,14 @@ impl Compiler {
                 else_block,
             ),
 
-            Node::MatchStatement { expr, branches } => self.compile_match(expr, branches),
-
-            Node::EnumDef { name, items } => self.compile_enum_def(name, items, true),
+            Node::BreakStatement(value) => self.compile_break(value),
+            Node::ContinueStatement => self.compile_continue(),
+            Node::ReturnStatement(value) => self.compile_return(value),
 
             Node::StructDef { name, fields } => self.compile_struct_def(name, fields, true),
             Node::StructInit { target, fields } => self.compile_struct_init(target, fields),
+
+            Node::EnumDef { name, items } => self.compile_enum_def(name, items, true),
 
             Node::ClassDef {
                 name,
@@ -427,8 +417,17 @@ impl Compiler {
                 functions,
                 constructor,
                 ..
-            } => self.compile_class_def(name, let_statements, functions, constructor),
+            } => self.compile_class_def(name, let_statements, functions, constructor, false),
             Node::ClassInit { target, parameters } => self.compile_class_init(target, parameters),
+
+            Node::Namespace { name, items } => self.compile_namespace(name, items),
+            Node::UsingStatement {
+                sequence,
+                imports,
+                wildcard,
+            } => self.compile_using(sequence, imports, *wildcard),
+            Node::Exported(node) => self.compile_export(node),
+            Node::ImportStatement { files, pop_module } => self.compile_import(files, *pop_module),
 
             _ => panic!("Unknown node: `{node:?}`"),
         }
@@ -468,6 +467,11 @@ impl Compiler {
                 self.instructions.push(Inst::EXPORT(id));
             }
             Node::EnumDef { name, .. } => {
+                let id = self.intern(name);
+                self.emit_load_local(name);
+                self.instructions.push(Inst::EXPORT(id));
+            }
+            Node::Namespace { name, .. } => {
                 let id = self.intern(name);
                 self.emit_load_local(name);
                 self.instructions.push(Inst::EXPORT(id));
@@ -1144,12 +1148,13 @@ impl Compiler {
         args: &Vec<(Rc<String>, Option<Rc<String>>, Option<Node>)>,
         is_const: bool,
         block: &Box<Node>,
+        is_lambda: bool,
     ) {
         let saved_captures = std::mem::take(&mut self.current_captures);
 
         self.comment(&format!("New function (const: {is_const}):"));
         let func_value = patch!(self.instructions);
-        if let Some(name) = name {
+        if !is_lambda && let Some(name) = name {
             self.emit_store_local(name.as_str(), is_const);
         }
         let func_jump_to_end = patch!(self.instructions);
@@ -1532,6 +1537,7 @@ impl Compiler {
         values: &Vec<Node>,
         functions: &Vec<Node>,
         constructor: &Option<Box<Node>>,
+        is_lambda: bool,
     ) {
         if let Some(constructor) = constructor {
             self.compile_node(&**constructor);
@@ -1581,6 +1587,7 @@ impl Compiler {
                     args,
                     *is_const,
                     block,
+                    true,
                 );
             }
         }
@@ -1598,7 +1605,9 @@ impl Compiler {
             }))
         });
 
-        self.emit_store_local(name, false);
+        if !is_lambda {
+            self.emit_store_local(name, false);
+        }
     }
 
     pub fn compile_class_init(&mut self, target: &Box<Node>, parameters: &Vec<Node>) {
@@ -1609,6 +1618,57 @@ impl Compiler {
         self.compile_node(&**target);
         self.instructions
             .push(Inst::INIT_CLASS(parameters.len() as u16));
+    }
+
+    pub fn compile_namespace(&mut self, name: &String, items: &Vec<Node>) {
+        let mut fields = vec![];
+
+        for i in items {
+            match i {
+                Node::LetStatement {
+                    names, is_const, ..
+                } => names
+                    .iter()
+                    .for_each(|x| fields.push((hash_u64!(x), *is_const))),
+                Node::FunctionDefinition { name, is_const, .. } => {
+                    fields.push((hash_u64!(name.as_ref().unwrap()), *is_const))
+                }
+                Node::EnumDef { name, .. } => fields.push((hash_u64!(&name), false)),
+                Node::StructDef { name, .. } => fields.push((hash_u64!(&name), false)),
+                Node::ClassDef { name, .. } => fields.push((hash_u64!(&name), false)),
+
+                _ => panic!("Unknown namespace node, could not get field"),
+            }
+
+            match i {
+                FunctionDefinition {
+                    name,
+                    return_type,
+                    args,
+                    is_const,
+                    block,
+                } => {
+                    self.compile_function_def(true, name, return_type, args, *is_const, block, true)
+                }
+
+                Node::ClassDef {
+                    name,
+                    let_statements,
+                    functions,
+                    constructor,
+                    ..
+                } => self.compile_class_def(name, let_statements, functions, constructor, true),
+
+                _ => self.compile_node(i),
+            }
+        }
+
+        self.instructions.push(Inst::NAMESPACE(NamespaceLayout {
+            name: name.into(),
+            fields,
+        }));
+
+        self.emit_store_local(name, false);
     }
 }
 

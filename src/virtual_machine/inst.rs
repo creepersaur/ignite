@@ -12,6 +12,12 @@ pub struct ClassLayout {
 }
 
 #[derive(Encode, Decode, Debug, Clone, PartialEq)]
+pub struct NamespaceLayout {
+	pub name: String,
+    pub fields: Vec<(u64, bool)>,
+}
+
+#[derive(Encode, Decode, Debug, Clone, PartialEq)]
 pub struct ClosureLayout {
     pub entry: u32,
     pub captures: Vec<u32>,
@@ -45,6 +51,7 @@ pub enum Inst {
     TRY_POP,
 
     // Modules
+    NAMESPACE(NamespaceLayout),
     EXPORT(u64),
     IMPORT(Rc<str>),
     WILDCARD,
@@ -134,7 +141,7 @@ pub enum Inst {
     // FString concatenation
     CONCAT_STR(u16),
 
-	// Multi-threading
-	YIELD,
-	SPAWN,
+    // Multi-threading
+    YIELD,
+    SPAWN,
 }
