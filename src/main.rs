@@ -155,6 +155,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         if args.contains(&"stack".to_string()) {
             println!("\nStack: {:?}", vm.state.stack);
         }
+
+        if args.contains(&"env".to_string()) {
+            println!("\nStack: {:?}", vm.state.locals);
+        }
+
+        if args.contains(&"globals".to_string()) {
+            println!("\nStack: {:?}", vm.globals);
+        }
     }
 
     Ok(())

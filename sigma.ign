@@ -1,4 +1,3 @@
-import Foods from "foods"
-using Foods::Fried as blud
+using Std::Math::*
 
-println(blud)
+println(PI)
