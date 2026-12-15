@@ -1,74 +1,24 @@
-import * from "raylib"
+using Std::FFI::load
 
-const screen_w = 800
-const screen_h = 600
+const dll = "glfw3.dll"
+const glfw_init = load(dll, "glfwInit", "() -> bool")
+const glfw_create_window = load(dll, "glfwCreateWindow", "(i32, i32, str, u64, u64) -> u64")
+const glfw_window_should_close = load(dll, "glfwWindowShouldClose", "(u64) -> bool")
+const glfw_poll_events = load(dll, "glfwPollEvents", "() -> void")
+const glfw_swap_buffers = load(dll, "glfwSwapBuffers", "(u64) -> void")
+const glfw_terminate = load(dll, "glfwTerminate", "() -> void")
 
-initialize(screen_w, screen_h, "Ignite Target Catcher")
-if set_target_fps != nil => set_target_fps(60)
-
-let paddle_w = 110
-let paddle_h = 18
-let paddle_x = (screen_w / 2) - (paddle_w / 2)
-let paddle_y = screen_h - 48
-let paddle_speed = 8
-
-let target_size = 24
-let target_x = 120
-let target_y = 40
-let target_speed = 4
-
-let score = 0
-let lives = 3
-
-while !window_should_close() {
-	if lives > 0 {
-		if is_key_down != nil {
-			if is_key_down(263) || is_key_down(65) {
-				paddle_x = paddle_x - paddle_speed
-			}
-			if is_key_down(262) || is_key_down(68) {
-				paddle_x = paddle_x + paddle_speed
-			}
-		}
-
-		if paddle_x < 0 => paddle_x = 0
-		if paddle_x + paddle_w > screen_w => paddle_x = screen_w - paddle_w
-
-		target_y = target_y + target_speed
-
-		// Check catch against paddle
-		let hit_x = (target_x + target_size >= paddle_x) && (target_x <= paddle_x + paddle_w)
-		let hit_y = (target_y + target_size >= paddle_y) && (target_y <= paddle_y + paddle_h)
-
-		if hit_x && hit_y {
-			score = score + 1
-			target_y = 0
-			target_x = ((target_x * 37) + 113) % (screen_w - target_size)
-			if target_x < 0 => target_x = -target_x
-			if target_speed < 11 => target_speed = target_speed + 0.25
-		} else if target_y > screen_h {
-			lives = lives - 1
-			target_y = 0
-			target_x = ((target_x * 53) + 71) % (screen_w - target_size)
-			if target_x < 0 => target_x = -target_x
+if !glfw_init() {
+	Println("glfwInit failed")
+} else {
+	let win = glfw_create_window(800, 600, "hello", 0, 0)
+	if win == 0 {
+		Println("glfwCreateWindow failed")
+	} else {
+		while !glfw_window_should_close(win) {
+			glfw_poll_events()
+			glfw_swap_buffers(win)
 		}
 	}
-
-	begin_drawing()
-	@ {
-		clear_background(dark_bg)
-
-		if lives > 0 {
-			if draw_rectangle != nil {
-				draw_rectangle(target_x, target_y, target_size, target_size, target_col)
-				draw_rectangle(paddle_x, paddle_y, paddle_w, paddle_h, accent)
-			}
-			draw_text($"Score: {score}", 20, 20, 24, white)
-			draw_text($"Lives: {lives}", 20, 50, 24, lightgray)
-		} else {
-			draw_text("GAME OVER", 310, 250, 36, target_col)
-			draw_text($"Final Score: {score}", 320, 300, 24, white)
-		}
-	}
-	end_drawing()
+	glfw_terminate()
 }

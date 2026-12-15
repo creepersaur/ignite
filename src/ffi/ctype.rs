@@ -10,13 +10,13 @@ pub enum CType {
     I32,
     U32,
     I64,
+    U64,
     U8,
     F32,
     F64,
     Bool,
     Str,
 }
-
 impl CType {
     pub fn ffi_type(self) -> Type {
         match self {
@@ -24,7 +24,8 @@ impl CType {
             CType::I32 => Type::i32(),
             CType::U32 => Type::u32(),
             CType::I64 => Type::i64(),
-            CType::U8 | CType::Bool => Type::u8(), // libffi has no bool type
+            CType::U64 => Type::u64(),
+            CType::U8 | CType::Bool => Type::u8(),
             CType::F32 => Type::f32(),
             CType::F64 => Type::f64(),
             CType::Str => Type::pointer(),
@@ -37,6 +38,7 @@ impl CType {
             "i32" => CType::I32,
             "u32" => CType::U32,
             "i64" => CType::I64,
+            "u64" => CType::U64,
             "u8" => CType::U8,
             "f32" => CType::F32,
             "f64" => CType::F64,
@@ -50,6 +52,7 @@ impl CType {
 pub enum CArg {
     I32(i32),
     U32(u32),
+    U64(u64),
     I64(i64),
     U8(u8),
     F32(f32),
@@ -92,6 +95,12 @@ pub fn to_carg(v: &Value, t: CType) -> CArg {
                 .expect("string passed to FFI contains an interior NUL byte");
             let p = c.as_ptr(); // heap buffer, stays valid when `c` moves
             CArg::Str(c, p)
+        }
+        (CType::U64, Value::Number(n)) => {
+            if *n < 0.0 || *n > u64::MAX as f64 {
+                panic!("`{n}` doesn't fit in u64");
+            }
+            CArg::U64(*n as u64)
         }
 
         _ => panic!("cannot pass {} as that C type", v.get_type()),
