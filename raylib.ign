@@ -102,4 +102,13 @@ export const draw_text = loader.get("DrawText")
 export const clear_background = loader.get("ClearBackground")
 export const get_mouse_x = loader.get("GetMouseX")
 export const get_mouse_y = loader.get("GetMouseY")
+export const set_target_fps = loader.get("SetTargetFPS")
+export const draw_rectangle = loader.get("DrawRectangle")
+export const is_key_down = loader.get("IsKeyDown")
+
+export const white = 255 + (255 * 256) + (255 * 65536) + (255 * 16777216)
+export const dark_bg = 24 + (24 * 256) + (32 * 65536) + (255 * 16777216)
+export const accent = 60 + (180 * 256) + (255 * 65536) + (255 * 16777216)
+export const target_col = 255 + (90 * 256) + (90 * 65536) + (255 * 16777216)
 export const lightgray = 200 + (200 * 256) + (200 * 65536) + (255 * 16777216)
+

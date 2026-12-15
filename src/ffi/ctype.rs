@@ -64,25 +64,25 @@ pub fn to_carg(v: &Value, t: CType) -> CArg {
         (CType::F64, Value::Number(n)) => CArg::F64(*n),
         (CType::F32, Value::Number(n)) => CArg::F32(*n as f32),
         (CType::I32, Value::Number(n)) => {
-            if n.fract() != 0.0 || *n < i32::MIN as f64 || *n > i32::MAX as f64 {
+            if *n < i32::MIN as f64 || *n > i32::MAX as f64 {
                 panic!("`{n}` doesn't fit in i32");
             }
             CArg::I32(*n as i32)
         }
         (CType::U32, Value::Number(n)) => {
-            if n.fract() != 0.0 || *n < 0.0 || *n > u32::MAX as f64 {
+            if *n < 0.0 || *n > u32::MAX as f64 {
                 panic!("`{n}` doesn't fit in u32");
             }
             CArg::U32(*n as u32)
         }
         (CType::I64, Value::Number(n)) => {
-            if n.fract() != 0.0 || *n < i64::MIN as f64 || *n > i64::MAX as f64 {
+            if *n < i64::MIN as f64 || *n > i64::MAX as f64 {
                 panic!("`{n}` doesn't fit in i64");
             }
             CArg::I64(*n as i64)
         }
         (CType::U8, Value::Number(n)) => {
-            if n.fract() != 0.0 || *n < 0.0 || *n > 255.0 {
+            if *n < 0.0 || *n > 255.0 {
                 panic!("`{n}` doesn't fit in u8");
             }
             CArg::U8(*n as u8)
