@@ -46,6 +46,10 @@ string_functions![
     "trim_by",
     "ltrim_by",
     "rtrim_by",
+    "split_trim",
+    "split_whitespace",
+    "strip_prefix",
+    "strip_suffix",
     "unique",
     "shuffled",
     "replace",
@@ -55,6 +59,7 @@ string_functions![
     "find",
     "contains",
     "title",
+    "capitalize",
     "center",
     "ljust",
     "rjust",
@@ -579,9 +584,10 @@ impl StringLib {
         let [string, sub] = get_args!(args, 2);
 
         if let Value::String(inner) = string {
-            Value::Bool(inner.0.contains(sub.as_str(&mut [0; 4])))
-        } else if let Value::String(inner) = string {
-            Value::Bool(inner.0.contains(sub.as_char()))
+            match &sub {
+                Value::Char(c) => Value::Bool(inner.0.contains(*c)),
+                _ => Value::Bool(inner.0.contains(&*sub.to_string(false))),
+            }
         } else {
             panic!("Can only use string.contains on strings");
         }
@@ -824,6 +830,99 @@ impl StringLib {
             panic!("Can only use string.is_whitespace on strings");
         }
     }
+
+    /// split_trim(sep?) -> list  (splits, then trims each piece; sep defaults to ",")
+    fn split_trim(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let string = get_args!(args);
+        let sep = args.get(1).unwrap_or(&Value::NIL);
+
+        if let Value::String(inner) = string {
+            let pieces: Vec<&str> = match sep {
+                Value::String(v) => inner.0.split(&*v.0).collect(),
+                Value::Char(c) => inner.0.split(*c).collect(),
+                Value::NIL => inner.0.split(',').collect(),
+                _ => panic!("Can only split_trim() a string with a string or char separator"),
+            };
+
+            Value::List(TList::new(rc!(RefCell::new(
+                pieces
+                    .into_iter()
+                    .map(|x| Value::String(TString::from_str(x.trim())))
+                    .collect::<Vec<_>>()
+            ))))
+        } else {
+            panic!("Can only use string.split_trim on strings");
+        }
+    }
+
+    /// split_whitespace() -> list  (splits on any whitespace run, no empty pieces)
+    fn split_whitespace(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let string = get_args!(args);
+
+        if let Value::String(inner) = string {
+            Value::List(TList::new(rc!(RefCell::new(
+                inner
+                    .0
+                    .split_whitespace()
+                    .map(|x| Value::String(TString::from_str(x)))
+                    .collect::<Vec<_>>()
+            ))))
+        } else {
+            panic!("Can only use string.split_whitespace on strings");
+        }
+    }
+
+    /// strip_prefix(prefix) -> (string, bool)  (unchanged if prefix is absent, bool says if stripped)
+    fn strip_prefix(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let [string, prefix] = get_args!(args, 2);
+
+        if let Value::String(inner) = string {
+            let p = prefix.to_string(false);
+            let s = &inner.0;
+			let stripped = s.strip_prefix(&*p);
+
+            Value::Tuple(TList::new_tuple(rc!(RefCell::new(vec![
+				Value::String(TString::new(stripped.unwrap_or(s).to_string())),
+				Value::Bool(stripped.is_some())
+			]))))
+        } else {
+            panic!("Can only use string.strip_prefix on strings");
+        }
+    }
+
+    /// strip_suffix(suffix) -> (string, bool)  (unchanged if suffix is absent, bool says if stripped)
+    fn strip_suffix(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let [string, suffix] = get_args!(args, 2);
+
+        if let Value::String(inner) = string {
+            let p = suffix.to_string(false);
+            let s: &str = &inner.0;
+            let stripped = s.strip_suffix(&*p);
+
+            Value::Tuple(TList::new_tuple(rc!(RefCell::new(vec![
+				Value::String(TString::new(stripped.unwrap_or(s).to_string())),
+				Value::Bool(stripped.is_some())
+			]))))
+        } else {
+            panic!("Can only use string.strip_suffix on strings");
+        }
+    }
+
+    /// capitalize() -> string  (first char upper, rest lower)
+    fn capitalize(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let string = get_args!(args);
+
+        if let Value::String(inner) = string {
+            let mut chars = inner.0.chars();
+            let out = match chars.next() {
+                None => String::new(),
+                Some(f) => f.to_uppercase().collect::<String>() + &chars.as_str().to_lowercase(),
+            };
+            Value::String(TString::new(out))
+        } else {
+            panic!("Can only use string.capitalize on strings");
+        }
+    }
 }
 
 // LIBRARY
@@ -885,6 +984,11 @@ impl Library for StringLib {
             x if x == hash_u64!("is_ascii") => boxed!(Self::is_ascii),
             x if x == hash_u64!("is_empty") => boxed!(Self::is_empty),
             x if x == hash_u64!("is_whitespace") => boxed!(Self::is_whitespace),
+            x if x == hash_u64!("split_trim") => boxed!(Self::split_trim),
+            x if x == hash_u64!("split_whitespace") => boxed!(Self::split_whitespace),
+            x if x == hash_u64!("strip_prefix") => boxed!(Self::strip_prefix),
+            x if x == hash_u64!("strip_suffix") => boxed!(Self::strip_suffix),
+            x if x == hash_u64!("capitalize") => boxed!(Self::capitalize),
 
             _ => return None,
         })
