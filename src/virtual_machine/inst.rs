@@ -11,10 +11,16 @@ pub struct ClassLayout {
     pub method_names: Vec<u64>,
 }
 
-#[derive(Encode, Decode, Debug, Clone, PartialEq)]
+#[derive(Encode, Decode, Clone, PartialEq)]
 pub struct NamespaceLayout {
-	pub name: String,
+    pub name: String,
     pub fields: Vec<(u64, bool)>,
+}
+
+impl std::fmt::Debug for NamespaceLayout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&format!("NamespaceLayout {{{}}}", self.name))
+    }
 }
 
 #[derive(Encode, Decode, Debug, Clone, PartialEq)]

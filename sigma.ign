@@ -1,53 +1,8 @@
-const lines = Std::FS::get_file("test_input").read().trim().lines()
-const split_lines = lines.map(fn(x) => x.split_trim("is"))
-
-const known_positions = {}
-const unknown_positions = {}
-const between_positions = {}
-
-struct Vec2 {
-	x: number,
-	y: number,
-}
-
-fn extract_position(split_str: string) -> Vec2 {
-	new Vec2 {
-		x: number(split_str[0]),
-		y: number(split_str[1])
+namespace Hello {
+    let x = 5
+    fn get_x() {
+		x
 	}
 }
 
-let stripped, split_trim
-
-for i in split_lines {
-	stripped = i[1].strip_prefix("at ")
-
-	if stripped[1] {
-		known_positions[i[0]] = extract_position(stripped[0].split(","))
-		continue
-	}
-
-	stripped = i[1].strip_prefix("between ")
-
-	if stripped[1] {
-		between_positions[i[0]] = stripped[0].split_trim("and")
-	} else {
-		split_trim = i[1].split_trim("from")
-		unknown_positions[i[0]] = (extract_position(split_trim[0]), split_trim[1])
-	}
-}
-
-println("Known positions:")
-for i in known_positions.keys() {
-	println("[", i, "]", known_positions[i])
-}
-
-println("\nUnknown positions?:")
-for i in unknown_positions.keys() {
-	println("[", i, "]", unknown_positions[i])
-}
-
-println("\nBetween positions?:")
-for i in between_positions.keys() {
-	println("[", i, "]", between_positions[i])
-}
+println(Hello::get_x())

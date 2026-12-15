@@ -2,12 +2,7 @@ use crate::{
     boxed,
     compiler::native_functions::NativeFunction,
     hash_u64,
-    language::{
-        lexer::Lexer,
-        nodes::Node::{self, FunctionDefinition},
-        parser::Parser,
-        token::TokenKind,
-    },
+    language::{lexer::Lexer, nodes::Node, parser::Parser, token::TokenKind},
     patch, patch_execute, rc, rc_str,
     virtual_machine::{
         inst::{
@@ -326,7 +321,7 @@ impl Compiler {
                 names,
                 values,
                 is_const,
-            } => self.compile_let(names, &mut values.clone(), *is_const),
+            } => self.compile_let(names, &mut values.clone(), *is_const, false),
             Node::SetVariable { target, value } => self.compile_set_variable(true, target, value),
             Node::ShorthandAssignment {
                 token,
@@ -406,10 +401,10 @@ impl Compiler {
             Node::ContinueStatement => self.compile_continue(),
             Node::ReturnStatement(value) => self.compile_return(value),
 
-            Node::StructDef { name, fields } => self.compile_struct_def(name, fields, true),
+            Node::StructDef { name, fields } => self.compile_struct_def(name, fields, true, false),
             Node::StructInit { target, fields } => self.compile_struct_init(target, fields),
 
-            Node::EnumDef { name, items } => self.compile_enum_def(name, items, true),
+            Node::EnumDef { name, items } => self.compile_enum_def(name, items, true, false),
 
             Node::ClassDef {
                 name,
@@ -864,9 +859,11 @@ impl Compiler {
     pub fn compile_let(
         &mut self,
         names: &Vec<Rc<String>>,
-        values: &mut Vec<Option<Box<Node>>>,
+        values: &Vec<Option<Box<Node>>>,
         is_const: bool,
+        is_lambda: bool,
     ) {
+        let mut values = values.clone();
         values.resize(names.len(), Some(boxed!(Node::NIL)));
 
         for (i, value) in values.iter().enumerate() {
@@ -876,10 +873,14 @@ impl Compiler {
                 self.instructions.push(Inst::PUSH(boxed!(Value::NIL)));
             };
 
-            self.emit_store_local(names[i].as_str(), is_const);
+            if !is_lambda {
+                self.emit_store_local(names[i].as_str(), is_const);
+            }
         }
 
-        self.emit_load_local(names[0].as_str());
+        if !is_lambda {
+            self.emit_load_local(names[0].as_str());
+        }
     }
 
     pub fn compile_block(&mut self, name: &Option<String>, body: &Vec<Node>, make_scope: bool) {
@@ -1454,7 +1455,13 @@ impl Compiler {
         }
     }
 
-    pub fn compile_enum_def(&mut self, name: &String, items: &Vec<(String, Node)>, emit: bool) {
+    pub fn compile_enum_def(
+        &mut self,
+        name: &String,
+        items: &Vec<(String, Node)>,
+        emit: bool,
+        is_lambda: bool,
+    ) {
         let mut name_vec = vec![];
 
         for (name, value) in items {
@@ -1464,18 +1471,26 @@ impl Compiler {
         self.emit_load_const(Value::string(name.as_str()));
         self.instructions.push(Inst::ENUM(boxed!(name_vec)));
 
-        if emit {
-            self.instructions.push(Inst::DUP);
+        if !is_lambda {
+            if emit {
+                self.instructions.push(Inst::DUP);
+            }
+            self.emit_store_local(name, false);
         }
-        self.emit_store_local(name, false);
     }
 
-    pub fn compile_struct_def(&mut self, name: &String, fields: &Vec<(String, Node)>, emit: bool) {
+    pub fn compile_struct_def(
+        &mut self,
+        name: &String,
+        fields: &Vec<(String, Node)>,
+        emit: bool,
+        is_lambda: bool,
+    ) {
         let mut field_map = HashMap::new();
         for (k, v) in fields {
             match v {
                 Node::StructDef { name: v, fields } => {
-                    self.compile_struct_def(v, fields, false);
+                    self.compile_struct_def(v, fields, false, false);
 
                     field_map.insert(
                         self.intern(k.as_str()),
@@ -1484,7 +1499,7 @@ impl Compiler {
                 }
 
                 Node::EnumDef { name: v, items } => {
-                    self.compile_enum_def(v, items, false);
+                    self.compile_enum_def(v, items, false, false);
 
                     field_map.insert(
                         self.intern(k.as_str()),
@@ -1509,10 +1524,12 @@ impl Compiler {
                 rc!(field_map),
             ))))));
 
-        if emit {
-            self.instructions.push(Inst::DUP);
+        if !is_lambda {
+            if emit {
+                self.instructions.push(Inst::DUP);
+            }
+            self.emit_store_local(name, false);
         }
-        self.emit_store_local(name, false);
     }
 
     pub fn compile_struct_init(&mut self, target: &Box<Node>, fields: &Vec<(String, Node)>) {
@@ -1622,34 +1639,68 @@ impl Compiler {
 
     pub fn compile_namespace(&mut self, name: &String, items: &Vec<Node>, is_lambda: bool) {
         let mut fields = vec![];
+        self.push_scope();
+
+        // Predeclare scope members so they know about each other
+        for i in items {
+            let scope = self.scopes.last_mut().unwrap();
+            match i {
+                Node::LetStatement { names, .. } => {
+                    for n in names {
+                        scope.insert(n.to_string());
+                    }
+                }
+                Node::FunctionDefinition { name, .. } => {
+                    scope.insert(name.as_ref().unwrap().to_string());
+                }
+                Node::EnumDef { name, .. }
+                | Node::StructDef { name, .. }
+                | Node::ClassDef { name, .. }
+                | Node::Namespace { name, .. } => {
+                    scope.insert(name.to_string());
+                }
+                _ => {}
+            }
+        }
 
         for i in items {
             match i {
                 Node::LetStatement {
-                    names, is_const, ..
-                } => names
-                    .iter()
-                    .for_each(|x| fields.push((hash_u64!(x), *is_const))),
-                Node::FunctionDefinition { name, is_const, .. } => {
-                    fields.push((hash_u64!(name.as_ref().unwrap()), *is_const))
+                    names,
+                    is_const,
+                    values,
+                } => {
+                    for (idx, n) in names.iter().enumerate() {
+                        fields.push((hash_u64!(n), *is_const));
+                        match values.get(idx).and_then(|v| v.as_deref()) {
+                            Some(v) => self.compile_node(v),
+                            None => self.instructions.push(Inst::PUSH(boxed!(Value::NIL))),
+                        }
+                        self.instructions.push(Inst::DUP);
+                        self.emit_store_local(n.as_str(), *is_const);
+                    }
                 }
-                Node::EnumDef { name, .. } => fields.push((hash_u64!(&name), false)),
-                Node::StructDef { name, .. } => fields.push((hash_u64!(&name), false)),
-                Node::ClassDef { name, .. } => fields.push((hash_u64!(&name), false)),
-                Node::Namespace { name, .. } => fields.push((hash_u64!(&name), false)),
 
-                _ => panic!("Unknown namespace node, could not get field"),
-            }
-
-            match i {
-                FunctionDefinition {
+                Node::FunctionDefinition {
                     name,
                     return_type,
                     args,
                     is_const,
                     block,
                 } => {
-                    self.compile_function_def(true, name, return_type, args, *is_const, block, true)
+                    let n = name.as_ref().unwrap();
+                    fields.push((hash_u64!(n), *is_const));
+                    self.compile_function_def(
+                        true,
+                        name,
+                        return_type,
+                        args,
+                        *is_const,
+                        block,
+                        true,
+                    );
+                    self.instructions.push(Inst::DUP);
+                    self.emit_store_local(n.as_str(), *is_const);
                 }
 
                 Node::ClassDef {
@@ -1658,11 +1709,35 @@ impl Compiler {
                     functions,
                     constructor,
                     ..
-                } => self.compile_class_def(name, let_statements, functions, constructor, true),
+                } => {
+                    fields.push((hash_u64!(name), false));
+                    self.compile_class_def(name, let_statements, functions, constructor, true);
+                    self.instructions.push(Inst::DUP);
+                    self.emit_store_local(name, false);
+                }
 
-                Node::Namespace { name, items } => self.compile_namespace(name, items, true),
+                Node::Namespace { name, items } => {
+                    fields.push((hash_u64!(name), false));
+                    self.compile_namespace(name, items, true);
+                    self.instructions.push(Inst::DUP);
+                    self.emit_store_local(name, false);
+                }
 
-                _ => self.compile_node(i),
+                Node::EnumDef { name, items } => {
+                    fields.push((hash_u64!(name), false));
+                    self.compile_enum_def(name, items, true, true);
+                    self.instructions.push(Inst::DUP);
+                    self.emit_store_local(name, false);
+                }
+
+                Node::StructDef { name, fields: sf } => {
+                    fields.push((hash_u64!(name), false));
+                    self.compile_struct_def(name, sf, true, true);
+                    self.instructions.push(Inst::DUP);
+                    self.emit_store_local(name, false);
+                }
+
+                other => panic!("Cannot compile namespace item {other:?}"),
             }
         }
 
@@ -1670,6 +1745,8 @@ impl Compiler {
             name: name.into(),
             fields: fields.iter().rev().map(|x| *x).collect(),
         }));
+
+        self.pop_scope();
 
         if !is_lambda {
             self.emit_store_local(name, false);
