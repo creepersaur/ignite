@@ -1,6 +1,9 @@
 use crate::{
-    compiler::native_functions::NativeFunction, virtual_machine::{
-        chunk::Chunk, inst::{ClosureLayout, Inst, NamespaceLayout}, libs::{
+    compiler::native_functions::NativeFunction,
+    virtual_machine::{
+        chunk::Chunk,
+        inst::{ClosureLayout, Inst, NamespaceLayout},
+        libs::{
             lib::Library,
             namespaces::{
                 classes::{directory::directory_lib::DirectoryLib, file::file_lib::FileLib},
@@ -14,7 +17,10 @@ use crate::{
                 dict_lib::DictLib, enum_lib::EnumLib, list_lib::ListLib, string_lib::StringLib,
                 tuple_lib::TupleLib, type_lib::TypeValue,
             },
-        }, modules::Module, namespaces::{namespace::TNamespace, standard_namespace::load_standard_namespace}, types::{
+        },
+        modules::Module,
+        namespaces::{namespace::TNamespace, standard_namespace::load_standard_namespace},
+        types::{
             classes::{class::TClass, class_object::TClassObject},
             dict::TDict,
             enums::r#enum::TEnum,
@@ -22,7 +28,8 @@ use crate::{
             list::TList,
             string::TString,
             r#struct::TStruct,
-        }, value::Value,
+        },
+        value::Value,
     },
 };
 use core::panic;
@@ -40,6 +47,7 @@ pub struct CallFrame {
     return_addr: usize,
     stack_len: usize,
     args_count: usize,
+    iter_base: usize,
     upvalues: Vec<Rc<RefCell<HashMap<u64, (Value, bool)>>>>,
     module: Rc<RefCell<Module>>,
 }
@@ -68,6 +76,7 @@ impl ExecState {
                 return_addr: 0,
                 stack_len: 0,
                 args_count: 0,
+                iter_base: 0,
                 upvalues: Vec::with_capacity(20),
                 module,
             }],
@@ -242,6 +251,7 @@ impl VM {
                 scope_base: self.state.locals.len(),
                 return_addr: self.state.pos,
                 stack_len: self.state.stack.len(),
+                iter_base: self.state.iterators.len(),
                 args_count: args_count as usize,
                 upvalues: f.upvalues,
                 module: module.clone(),
@@ -1429,9 +1439,19 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
 
                 Inst::JUMP(idx) => {
                     let target = *idx as usize;
-                    self.state.iterators.retain(|iter| target < iter.end);
-                    self.state.pos = target;
+                    let base = self.state.call_stack.last().map_or(0, |f| f.iter_base);
 
+                    while self.state.iterators.len() > base
+                        && self
+                            .state
+                            .iterators
+                            .last()
+                            .is_some_and(|it| target >= it.end)
+                    {
+                        self.state.iterators.pop();
+                    }
+
+                    self.state.pos = target;
                     continue;
                 }
                 Inst::JUMP_IF_FALSE(idx) => {
@@ -1604,6 +1624,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                             .truncate(frame.stack_len - frame.args_count as usize);
                         self.state.stack.push(result);
 
+                        self.state.iterators.truncate(frame.iter_base);
                         self.state.call_stack.pop();
 
                         if let Some(frame) = self.state.call_stack.last() {
@@ -1761,16 +1782,16 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
 
                 // MODULES
                 Inst::NAMESPACE(layout) => {
-					let NamespaceLayout { name, fields } = layout;
+                    let NamespaceLayout { name, fields } = layout;
                     let mut namespace = TNamespace::new(&*name, false);
 
-					for (id, is_const) in fields {
-						if *is_const {
-							namespace.set_const_id(*id, self.pop())
-						} else {
-							namespace.set_id(*id, self.pop())
-						}
-					}
+                    for (id, is_const) in fields {
+                        if *is_const {
+                            namespace.set_const_id(*id, self.pop())
+                        } else {
+                            namespace.set_id(*id, self.pop())
+                        }
+                    }
 
                     self.state
                         .stack
@@ -1794,14 +1815,19 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                             self.globals = module.borrow().globals.clone();
 
                             let old_pos = self.state.pos;
+                            let scope_base = self.state.locals.len();
+
                             self.state.call_stack.push(CallFrame {
                                 scope_base: self.state.locals.len(),
                                 return_addr: old_pos,
                                 stack_len: self.state.stack.len(),
+                                iter_base: self.state.iterators.len(),
                                 args_count: 0,
                                 upvalues: Vec::new(),
                                 module: module.clone(),
                             });
+
+                            self.state.locals.push(rc!(RefCell::new(HashMap::new())));
 
                             let mod_cloned = module.clone();
                             let mod_instructions = {
@@ -1814,6 +1840,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                             self.run(false, false);
 
                             self.state.call_stack.pop();
+                            self.state.locals.truncate(scope_base);
                             self.state.pos = old_pos;
                             self.globals = globals_buf;
                             self.instructions = buf;

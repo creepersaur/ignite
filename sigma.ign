@@ -1,1 +1,6 @@
-println("hello world") // my comment
+import JSON from "json"
+
+println(JSON::to_json({
+	"name": "john",
+	"age": 18,
+}))
