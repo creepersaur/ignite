@@ -24,18 +24,44 @@ macro_rules! expr_stmt {
 }
 
 #[derive(Debug, Clone)]
+struct Comment {
+    at: usize,
+    text: String,
+    trailing: bool,
+}
+
+#[derive(Debug, Clone)]
 pub struct Parser {
     source: String,
     tokens: Vec<Token>,
     pub pos: i32,
+
+    comments: Vec<Comment>,
+    pub keep_comments: bool,
 }
 
 impl Parser {
     pub fn new(source: String, tokens: Vec<Token>) -> Self {
+        let mut clean: Vec<Token> = vec![];
+        let mut comments = vec![];
+        for t in tokens {
+            if t.kind == TokenKind::COMMENT {
+                let trailing = matches!(clean.last(), Some(p) if p.kind != TokenKind::NEWLINE);
+                comments.push(Comment {
+                    at: clean.len(),
+                    text: t.get_text(&source),
+                    trailing,
+                });
+            } else {
+                clean.push(t);
+            }
+        }
         Self {
             source,
-            tokens,
+            tokens: clean,
             pos: 0,
+            comments,
+            keep_comments: false,
         }
     }
 
@@ -133,7 +159,40 @@ impl Parser {
         Ok(())
     }
 
+    fn take_comments(&mut self, pred: impl Fn(&Comment) -> bool) -> Vec<Comment> {
+        let (taken, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.comments)
+            .into_iter()
+            .partition(|c| pred(c));
+        self.comments = kept;
+        taken
+    }
+
     pub fn parse(&mut self) -> NodeResult {
+        self.skip_new_lines_and_semi();
+        if !self.keep_comments {
+            return self.parse_inner();
+        }
+
+        let start = self.pos as usize;
+        let leading = self.take_comments(|c| c.at <= start);
+        let node = self.parse_inner()?;
+        let end = self.pos as usize;
+        let trailing = self
+            .take_comments(|c| c.trailing && c.at <= end)
+            .into_iter()
+            .next();
+
+        if leading.is_empty() && trailing.is_none() {
+            return Ok(node);
+        }
+        Ok(Node::Commented {
+            leading: leading.into_iter().map(|c| c.text).collect(),
+            node: Box::new(node),
+            trailing: trailing.map(|c| c.text),
+        })
+    }
+
+    pub fn parse_inner(&mut self) -> NodeResult {
         self.skip_new_lines_and_semi();
 
         match self.current()?.kind {

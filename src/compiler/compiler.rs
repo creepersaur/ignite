@@ -253,6 +253,7 @@ impl Compiler {
 
     pub fn compile_node(&mut self, node: &Node) {
         match node {
+			Node::Commented { .. } => {}
             Node::NIL => self.instructions.push(Inst::PUSH(boxed!(Value::NIL))),
             Node::Type(t) => self.instructions.push(Inst::PUSH(boxed!(Value::Type(*t)))),
             Node::Variable(x) => self.emit_load_local(x.as_str()),

@@ -5,6 +5,12 @@ use crate::{language::token::TokenKind, virtual_machine::libs::types::type_lib::
 #[allow(unused)]
 #[derive(Debug, Clone)]
 pub enum Node {
+    Commented {
+        leading: Vec<String>,
+        node: Box<Node>,
+        trailing: Option<String>,
+    },
+
     // Expressions vs Statements
     ExprStmt(Box<Node>),
     Multiple(Vec<Node>),
@@ -68,7 +74,7 @@ pub enum Node {
     MemberAccess {
         expr: Box<Node>,
         member: Box<Node>,
-		is_static: bool,
+        is_static: bool,
     },
 
     // STATEMENTS
@@ -177,11 +183,10 @@ pub enum Node {
         items: Vec<(String, Node)>,
     },
 
-
-	Namespace {
-		name: String,
-		items: Vec<Node>,
-	},
+    Namespace {
+        name: String,
+        items: Vec<Node>,
+    },
     UsingStatement {
         sequence: Vec<String>,
         imports: Vec<(String, Option<String>)>,

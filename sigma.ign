@@ -1,8 +1,1 @@
-namespace Hello {
-    let x = 5
-    fn get_x() {
-		x
-	}
-}
-
-println(Hello::get_x())
+println("hello world") // my comment

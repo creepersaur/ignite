@@ -548,10 +548,14 @@ impl AST {
                 inclusive,
             },
 
-            Node::MemberAccess { expr, member, is_static } => Node::MemberAccess {
+            Node::MemberAccess {
+                expr,
+                member,
+                is_static,
+            } => Node::MemberAccess {
                 expr: boxed!(Self::fold_constants(*expr)),
                 member: boxed!(Self::fold_constants(*member)),
-				is_static
+                is_static,
             },
 
             Node::LetStatement {

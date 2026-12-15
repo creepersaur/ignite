@@ -30,6 +30,7 @@ impl Token {
 #[derive(Debug, Clone, PartialEq)]
 pub enum TokenKind {
     NEWLINE,
+	COMMENT,
     Identifier,
 
     // LITERALS

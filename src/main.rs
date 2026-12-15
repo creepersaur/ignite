@@ -3,11 +3,13 @@ use crate::{
     language::{ast::AST, lexer::Lexer, parser::Parser},
     virtual_machine::vm::VM,
 };
-use std::{
-    io::Write, panic::{AssertUnwindSafe, catch_unwind}, sync::Arc,
-};
 #[allow(unused)]
 use std::{error::Error, fs, rc::Rc};
+use std::{
+    io::Write,
+    panic::{AssertUnwindSafe, catch_unwind},
+    sync::Arc,
+};
 
 mod compiler;
 mod language;
@@ -33,6 +35,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     /////////////////////
 
     let mut parser = Parser::new(text, tokens);
+	parser.keep_comments = args.contains(&"fmt".to_string());
+
     let mut nodes = vec![];
 
     parser.skip_new_lines_and_semi();
@@ -46,6 +50,16 @@ fn main() -> Result<(), Box<dyn Error>> {
         ast.optimize();
         ast.optimize();
     }
+
+    if args.contains(&"print".to_string()) {
+        println!("Printed from AST:\n{}", ast.print_from_ast());
+    }
+
+    if args.contains(&"fmt".to_string()) {
+        parser.keep_comments = true; // formatter only
+        fs::write("sigma.ign", ast.print_from_ast())?;
+    }
+
     let nodes = ast.nodes;
 
     if args.contains(&"nodes".to_string()) {
@@ -78,9 +92,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             vm.instructions = Arc::from(compiler.instructions.clone());
             vm.intern_table = compiler.intern_table.clone();
 
-            if args.contains(&"inst".to_string())
-                && !args.contains(&"no_pre".to_string())
-            {
+            if args.contains(&"inst".to_string()) && !args.contains(&"no_pre".to_string()) {
                 println!("\n[Pre-optimization] Compiled instructions:");
                 println!("───────────────────────────────────────────");
 
@@ -88,7 +100,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
 
             if args.contains(&"no_debug".to_string()) {
-				compiler.no_debug();
+                compiler.no_debug();
             }
 
             if args.contains(&"opt".to_string()) {
@@ -98,7 +110,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
 
         if args.contains(&"no_debug".to_string()) {
-			compiler.no_debug();
+            compiler.no_debug();
             compiler.finalize_bytecode();
         }
 
@@ -125,7 +137,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         vm.write_bytecode_file("bytecode.igb", args.contains(&"compress".to_string()));
     } else if args.contains(&"bytecode2".to_string()) {
         vm.write_bytecode_file("bytecode2.igb", args.contains(&"compress".to_string()));
-    } else {
+    } else if !args.contains(&"no_run".to_string()) {
         println!("\nRunning:");
         println!("───────────────────────────");
         let instructions_clone = vm.instructions.clone();
@@ -144,8 +156,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             if vm.state.pos < instructions_clone.len() {
                 println!(
                     "\nLast Instruction ({}): {:?}",
-                    vm.state.pos,
-                    instructions_clone[vm.state.pos]
+                    vm.state.pos, instructions_clone[vm.state.pos]
                 );
             } else {
                 println!("\nCompleted all instructions")
@@ -202,5 +213,8 @@ fn bench(vm: &mut VM, coldstart: bool, runs: i32) {
         full_start.elapsed().as_secs_f64()
     );
     println!("(run) total: {:.5}s", total as f64 / 1e9);
-    println!("per run: \x1b[33m{:.2} ns\x1b[0m", total as f64 / runs as f64);
+    println!(
+        "per run: \x1b[33m{:.2} ns\x1b[0m",
+        total as f64 / runs as f64
+    );
 }

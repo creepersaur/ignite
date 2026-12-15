@@ -18,6 +18,21 @@ pub enum TypeValue {
     Function,
 }
 
+impl TypeValue {
+	pub fn to_string(&self) -> String {
+		String::from(match self {
+			TypeValue::Number => "number",
+			TypeValue::String => "string",
+			TypeValue::Bool => "bool",
+			TypeValue::Char => "char",
+			TypeValue::List => "list",
+			TypeValue::Dict => "dict",
+			TypeValue::Tuple => "tuple",
+			TypeValue::Function => "function",
+		})
+	}
+}
+
 // MEMBER ACCESS
 impl IMemberAccessible for TypeValue {
     fn get_member(&self, vm: &mut VM, member: &Value) -> Value {

@@ -44,7 +44,10 @@ impl Lexer {
     pub fn get_tokens(&mut self) -> Vec<Token> {
         let mut tokens = vec![];
         let mut instr = None;
+
         let mut in_comment = false;
+        let mut comment_start = 0;
+        let mut comment_text = String::new();
 
         loop {
             if self.cur_char.is_none() {
@@ -67,6 +70,16 @@ impl Lexer {
                 if in_comment {
                     if c == '\n' {
                         in_comment = false;
+                        comment_text = (&self.chars[comment_start..self.pos as usize])
+                            .into_iter()
+                            .collect::<String>();
+                        tokens.push(Token {
+                            kind: TokenKind::COMMENT,
+                            range: TokenRange {
+                                start: comment_start,
+                                end: self.pos as usize,
+                            },
+                        })
                     } else {
                         break;
                     }
@@ -100,8 +113,28 @@ impl Lexer {
                         current_token = format!("{}{c}", self.chars[self.pos as usize - 1]);
 
                         if current_token == "//" {
+                            let start = self.pos as usize - 1;
+
+                            while let Some(ch) = self.cur_char {
+                                if ch == '\n' {
+                                    break;
+                                }
+                                self.advance();
+                            }
+
+                            tokens.push(Token::new(
+                                COMMENT,
+                                TokenRange {
+                                    start,
+                                    end: self.pos as usize,
+                                },
+                            ));
+
+                            if self.cur_char == Some('\n') {
+                                tokens.push(Self::identify("\n", self.pos));
+                            }
+
                             current_token.clear();
-                            in_comment = true;
                             break;
                         }
 
