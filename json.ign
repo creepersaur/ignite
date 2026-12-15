@@ -1,12 +1,12 @@
 export namespace JSON {
-	fn to_json(value) {
+	fn stringify(value) {
 		match typeof(value) {
 			"string" => $'"{value}"',
 
 			"dict" => @ {
 				let output = "{\n"
 				for item in value.items() {
-					output += $"\t{to_json(item[0])}: {to_json(item[1])},\n"
+					output += $"\t{stringify(item[0])}: {stringify(item[1])},\n"
 				}
 				output = output[0..-2] + "\n}"
 				return output

@@ -137,7 +137,7 @@ impl AST {
             Node::ExprStmt(n) => Self::chain(n, indent),
             Node::FunctionCall { target, args } => {
                 let (mut root, mut segs) = Self::chain(target, indent);
-                let call = Self::wrap("(", Self::args(args, indent), ")", indent);
+                let call = Self::call_args(args, indent);
                 if let Some(l) = segs.last_mut() {
                     l.push_str(&call)
                 } else {
@@ -306,6 +306,29 @@ impl AST {
         s
     }
 
+    /// `f({ ... })` / `f([ ... ])` hug the parens when the only argument is a
+    /// non-empty dict or list; otherwise normal wrapping.
+    fn call_args(args: &[Node], indent: usize) -> String {
+        if let [only] = args {
+            let inner = match only {
+                Node::ExprStmt(n) => &**n,
+                n => n,
+            };
+            let hug = match inner {
+                Node::DictNode(p) => !p.is_empty(),
+                Node::ListNode(i) => !i.is_empty(),
+                _ => false,
+            };
+            if hug {
+                let s = Self::print_at(inner, indent);
+                if s.contains('\n') {
+                    return format!("({s})");
+                }
+            }
+        }
+        Self::wrap("(", Self::args(args, indent), ")", indent)
+    }
+
     // ---------- main printer ----------
 
     fn print_at(node: &Node, indent: usize) -> String {
@@ -328,11 +351,44 @@ impl AST {
 
             // Expressions vs Statements
             Node::ExprStmt(node) => Self::print_at(node, indent),
-            Node::Multiple(nodes) => nodes
-                .iter()
-                .map(|n| Self::print_at(n, indent))
-                .collect::<Vec<_>>()
-                .join(&format!("\n{}", Self::pad(indent))),
+            Node::Multiple(nodes) => {
+                // `import A, B as C from "path"` / `import * from "path"` desugar to
+                // [ImportStatement { pop_module: false }, UsingStatement { sequence: [] }]
+                if let [
+                    Node::ImportStatement {
+                        files,
+                        pop_module: false,
+                    },
+                    Node::UsingStatement {
+                        sequence,
+                        imports,
+                        wildcard,
+                    },
+                ] = nodes.as_slice()
+                {
+                    if sequence.is_empty() && files.len() == 1 {
+                        let what = if *wildcard {
+                            "*".to_string()
+                        } else {
+                            imports
+                                .iter()
+                                .map(|(name, alias)| match alias {
+                                    Some(a) => format!("{name} as {a}"),
+                                    None => name.clone(),
+                                })
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        };
+                        return format!("import {what} from \"{}\"", Self::escape(&files[0].0));
+                    }
+                }
+
+                nodes
+                    .iter()
+                    .map(|n| Self::print_at(n, indent))
+                    .collect::<Vec<_>>()
+                    .join(&format!("\n{}", Self::pad(indent)))
+            }
 
             // LITERALS
             Node::NIL => "nil".into(),
@@ -363,21 +419,23 @@ impl AST {
                 format!("({},)", Self::print_at(&items[0], indent))
             }
             Node::TupleNode(items) => Self::wrap("(", Self::args(items, indent), ")", indent),
-            Node::DictNode(pairs) => Self::wrap(
-                "{",
-                pairs
-                    .iter()
-                    .map(|(k, v)| {
-                        format!(
-                            "{}: {}",
-                            Self::print_at(k, indent + 1),
-                            Self::print_at(v, indent + 1)
-                        )
-                    })
-                    .collect(),
-                "}",
-                indent,
-            ),
+            Node::DictNode(pairs) => {
+                if pairs.is_empty() {
+                    return "{}".into();
+                }
+                let mut s = String::from("{\n");
+                for (k, v) in pairs {
+                    s.push_str(&format!(
+                        "{}{}: {},\n",
+                        Self::pad(indent + 1),
+                        Self::print_at(k, indent + 1),
+                        Self::print_at(v, indent + 1)
+                    ));
+                }
+                s.push_str(&Self::pad(indent));
+                s.push('}');
+                s
+            }
 
             // Range
             Node::RangeNode {
@@ -667,7 +725,7 @@ impl AST {
             Node::ClassInit { target, parameters } => format!(
                 "new {}{}",
                 Self::print_at(target, indent),
-                Self::wrap("(", Self::args(parameters, indent), ")", indent)
+                Self::call_args(parameters, indent)
             ),
 
             Node::StructDef { name, fields } => {

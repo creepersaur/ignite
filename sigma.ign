@@ -1,6 +1,11 @@
 import JSON from "json"
+using Std::FS::get_file
 
-println(JSON::to_json({
-	"name": "john",
-	"age": 18,
-}))
+if let file = get_file("data.json") && file.create() {
+    let json_data = JSON::stringify({
+        "name": "john",
+        "age": 18,
+    })
+
+    file.write(json_data)
+}

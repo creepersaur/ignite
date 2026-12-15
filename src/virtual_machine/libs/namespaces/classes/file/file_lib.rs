@@ -199,8 +199,11 @@ impl FileLib {
         let file_data = Self::as_file_data(file, "File.copy() can only be used on Files");
 
         if file_data.path.borrow().exists() {
-            std::fs::copy(file_data.path.borrow().as_path(), new_name.as_str(&mut [0; 4]))
-                .expect("Could not copy file");
+            std::fs::copy(
+                file_data.path.borrow().as_path(),
+                new_name.as_str(&mut [0; 4]),
+            )
+            .expect("Could not copy file");
 
             Value::NIL
         } else {
@@ -307,8 +310,15 @@ impl FileLib {
 
         let file_data = Self::as_file_data(file, "File.write() can only be used on Files");
 
-        std::fs::File::open(file_data.path.borrow().as_path())
-            .expect("Attempt to write to non-existing file")
+        if !file_data.path.borrow().exists() {
+            panic!("Attempt to write to non-existing file");
+        }
+
+        std::fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(file_data.path.borrow().as_path())
+            .expect("Could not open file for writing")
             .write_all(contents.as_str(&mut [0; 4]).as_bytes())
             .expect("Could not write to file");
 
