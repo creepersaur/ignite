@@ -6,9 +6,14 @@ use crate::{
         libs::{
             lib::Library,
             namespaces::{
-                classes::{directory::directory_lib::DirectoryLib, file::file_lib::FileLib},
+                classes::{
+                    directory::directory_lib::DirectoryLib, file::file_lib::FileLib,
+                    foreign_function::foreign_fn_lib::ForeignFnLib,
+                },
+                ffi_lib::FFILIB,
                 fs_lib::FSLib,
                 io_lib::IOLib,
+                json_lib::JSONLib,
                 math_lib::MathLib,
                 random_lib::RandomLib,
             },
@@ -158,12 +163,15 @@ impl VM {
         // Other types
         libs.insert(hash_u64!("File"), boxed!(FileLib));
         libs.insert(hash_u64!("Directory"), boxed!(DirectoryLib));
+        libs.insert(hash_u64!("ForeignFn"), boxed!(ForeignFnLib));
 
         // namespaces
         libs.insert(hash_u64!("Math"), boxed!(MathLib));
         libs.insert(hash_u64!("IO"), boxed!(IOLib));
         libs.insert(hash_u64!("FS"), boxed!(FSLib));
         libs.insert(hash_u64!("Random"), boxed!(RandomLib));
+        libs.insert(hash_u64!("FFI"), boxed!(FFILIB));
+        libs.insert(hash_u64!("JSON"), boxed!(JSONLib));
 
         libs
     }
@@ -678,7 +686,9 @@ impl VM {
     }
 
     pub fn run(&mut self, debug: bool, stop_at_return: bool) {
+        let entry_depth = self.state.call_stack.len();
         let mut code = self.instructions.clone();
+
         while self.state.pos < code.len() {
             if debug {
                 println!("{BLACK}{} ...{RESET}", self.state.pos);
@@ -757,6 +767,12 @@ impl VM {
                 }
                 Inst::SWAP => {
                     let n = self.state.stack.len();
+                    if n < 2 {
+                        panic!(
+                            "Cannot SWAP: stack has fewer than 2 elements (len={n}) at pos {}",
+                            self.state.pos
+                        );
+                    }
                     self.state.stack.swap(n - 1, n - 2);
                 }
                 Inst::ROT3 => {
@@ -1480,7 +1496,36 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                     let arg_count = args;
                     let func = self.pop();
 
-                    if let Value::Function(f) = func {
+                    if let Value::ClassObject(obj) = &func {
+                        let method = obj
+                            .base
+                            .borrow()
+                            .functions
+                            .borrow()
+                            .get(&hash_u64!("__call__"))
+                            .cloned();
+
+                        if let Some(Value::Function(f)) = method {
+                            let mut f = *f;
+                            f.target = None;
+
+                            let is_script_fn = f.handler.is_none();
+
+                            self.state.stack.push(func.clone());
+                            self.call_function(f, *arg_count + 1);
+
+                            if is_script_fn {
+                                code = self.instructions.clone();
+                                continue;
+                            }
+                            // native handler already pushed its result, fall through to advance()
+                        } else {
+                            panic!(
+                                "Object `{}` has no `__call__` method",
+                                obj.base.borrow().name
+                            );
+                        }
+                    } else if let Value::Function(f) = func {
                         let should_skip = f.handler.is_none();
 
                         self.call_function(*f, *arg_count);
@@ -1640,7 +1685,8 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                         self.state.locals.pop();
                         break;
                     }
-                    if stop_at_return {
+
+                    if stop_at_return && self.state.call_stack.len() < entry_depth {
                         break;
                     }
                 }

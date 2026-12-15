@@ -113,6 +113,23 @@ impl Parser {
         }
     }
 
+	fn expect_and_consume_multiple(&mut self, kinds: &[TokenKind]) -> Result<Token, String> {
+        self.skip_new_lines();
+
+        if let Ok(next) = self.current() {
+            if !kinds.contains(&next.kind) {
+                Err(format!("Expected `{kinds:?}`, got `{:?}`", next.kind))
+            } else {
+                self.advance()?;
+                self.skip_new_lines();
+
+                Ok(next)
+            }
+        } else {
+            Err(format!("Expected `{kinds:?}`, got [EOF]."))
+        }
+	}
+
     fn expect_and_consume_without_skipping(&mut self, kind: TokenKind) -> Result<Token, String> {
         self.skip_new_lines();
 
@@ -1489,7 +1506,7 @@ impl Parser {
         {
             self.advance()?;
             Some(rc!(self
-                .expect_and_consume(TokenKind::Identifier)?
+                .expect_and_consume_multiple(&[TokenKind::Identifier, TokenKind::NIL])?
                 .get_text(&self.source)
                 .to_string()))
         } else {

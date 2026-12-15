@@ -15,6 +15,7 @@ mod compiler;
 mod language;
 mod macros;
 mod misc;
+mod ffi;
 mod virtual_machine;
 
 fn main() -> Result<(), Box<dyn Error>> {

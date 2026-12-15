@@ -1,0 +1,105 @@
+using Std::FFI::load
+
+const dll = "raylib.dll"
+const api = Std::JSON::parse(Std::FS::get_file("raylib_api.json").read())
+const api_functions = api["functions"]
+const api_colors = api.get("colors") ?? []
+
+fn clamp_byte(n) {
+	let v = Number(n)
+	if v < 0 => return 0
+	if v > 255 => return 255
+	return v
+}
+
+fn pack_rgba(r, g, b, a) {
+	let r8 = clamp_byte(r)
+	let g8 = clamp_byte(g)
+	let b8 = clamp_byte(b)
+	let a8 = clamp_byte(a)
+
+	// Little-endian RGBA: r (bits 0..7), g (8..15), b (16..23), a (24..31)
+	return r8 + (g8 * 256) + (b8 * 65536) + (a8 * 16777216)
+}
+
+fn parse_color_value(raw) {
+	if typeof(raw) != "string" => return nil
+
+	let start = raw.find("{")
+	let finish = raw.find("}")
+	if start == nil || finish == nil || finish <= start => return nil
+
+	let inside = raw.slice(start + 1, finish)
+	let parts = inside.split(",")
+	if parts.len() != 4 => return nil
+
+	let r = Number(parts[0].trim())
+	let g = Number(parts[1].trim())
+	let b = Number(parts[2].trim())
+	let a = Number(parts[3].trim())
+
+	if r == nil || g == nil || b == nil || a == nil => return nil
+	return pack_rgba(r, g, b, a)
+}
+
+class RaylibLoader {
+	constructor(self) {
+		self.functions = {}
+		self.colors = {}
+
+		for c in api_colors {
+			let cname = c.get("name")
+			let packed = parse_color_value(c.get("value"))
+			if cname != nil && packed != nil {
+				self.colors[cname] = packed
+			}
+		}
+	}
+
+	fn get(self, function_name) {
+		let cached = self.functions.get(function_name)
+		if cached => return cached
+
+		for i in api_functions {
+			if i["name"] != function_name => continue
+
+			let ret = convert_type(i["returnType"])
+			let params = (i.get("params") ?? []).map(fn(x) => convert_type(x["type"]))
+			if !ret || params.contains(nil) => return nil
+
+			let args = ", ".join(params)
+			let f = load(dll, function_name, $"({args}) -> {ret}")
+			self.functions[function_name] = f
+			return f
+		}
+
+		return nil
+	}
+
+	fn color(self, color_name) {
+		return self.colors.get(color_name)
+	}
+}
+
+fn convert_type(t) {
+	if t == "void" => return "void"
+	if t == "int" => return "i32"
+	if t == "const char *" => return "str"
+	if t == "unsigned int" => return "u32"
+	if t == "bool" => return "bool"
+	if t == "float" => return "f32"
+	if t == "double" => return "f64"
+	if t == "Color" => return "u32"
+}
+
+const loader = new RaylibLoader()
+
+export const initialize = loader.get("InitWindow")
+export const window_should_close = loader.get("WindowShouldClose")
+export const begin_drawing = loader.get("BeginDrawing")
+export const end_drawing = loader.get("EndDrawing")
+export const draw_text = loader.get("DrawText")
+export const clear_background = loader.get("ClearBackground")
+export const get_mouse_x = loader.get("GetMouseX")
+export const get_mouse_y = loader.get("GetMouseY")
+export const lightgray = 200 + (200 * 256) + (200 * 65536) + (255 * 16777216)

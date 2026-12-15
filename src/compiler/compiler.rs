@@ -1373,47 +1373,61 @@ impl Compiler {
         let _ = patch!(self.instructions, "continue");
     }
 
-    pub fn compile_match(&mut self, expr: &Box<Node>, branches: &Vec<(Node, Node)>) {
-        self.push_scope();
-        self.compile_node(expr);
+	pub fn compile_match(&mut self, expr: &Box<Node>, branches: &Vec<(Node, Node)>) {
+    self.push_scope();
+    self.compile_node(expr);
 
-        for (idx, (condition, value)) in branches.iter().enumerate() {
-            if let Node::Variable(var) = condition {
-                if idx + 1 < branches.len() {
-                    self.instructions.push(Inst::DUP);
-                }
-                self.emit_store_local(&var, false);
-                self.compile_node(value);
+    let mut end_jumps = Vec::with_capacity(branches.len());
+
+    for (idx, (condition, value)) in branches.iter().enumerate() {
+        let is_last = idx + 1 == branches.len();
+
+        if let Node::Variable(var) = condition {
+            if var.as_str() == "_" {
+                self.instructions.push(Inst::POP);
             } else {
-                if idx + 1 < branches.len() {
-                    self.instructions.push(Inst::DUP);
-                }
-                self.compile_node(condition);
-                self.instructions.push(Inst::MATCH);
-
-                let jump_if_false = patch!(self.instructions);
-
-                self.compile_node(value);
-                let _ = patch!(self.instructions, "match_exit");
-
-                patch_execute!(
-                    self.instructions,
-                    jump_if_false,
-                    Inst::JUMP_IF_FALSE(self.instructions.len() as u32)
-                );
+                self.emit_store_local(&var, false);
             }
+            self.compile_node(value);
+            if !is_last {
+                end_jumps.push(patch!(self.instructions));
+            }
+        } else {
+            if !is_last {
+                self.instructions.push(Inst::DUP);
+            }
+            self.compile_node(condition);
+            self.instructions.push(Inst::MATCH);
+
+            let jump_if_false = patch!(self.instructions);
+
+            if !is_last {
+                // If there's only 1 scrutinee on the stack, just POP it;
+                // if there are 2 (carried scrutinee + match result), SWAP then POP.
+                self.instructions.push(Inst::POP);
+            }
+
+            self.compile_node(value);
+            end_jumps.push(patch!(self.instructions));
+
+            patch_execute!(
+                self.instructions,
+                jump_if_false,
+                Inst::JUMP_IF_FALSE(self.instructions.len() as u32)
+            );
         }
-
-        self.instructions.push(Inst::DEFAULT_NIL);
-
-        patch_execute!(
-            self.instructions,
-            "match_exit",
-            Inst::JUMP(self.instructions.len() as u32)
-        );
-
-        self.pop_scope();
     }
+
+    self.instructions.push(Inst::POP);
+    self.instructions.push(Inst::PUSH(boxed!(Value::NIL)));
+
+    let match_end = self.instructions.len() as u32;
+    for jump in end_jumps {
+        patch_execute!(self.instructions, jump, Inst::JUMP(match_end));
+    }
+
+    self.pop_scope();
+}
 
     pub fn compile_using(
         &mut self,

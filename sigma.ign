@@ -1,11 +1,11 @@
-import JSON from "json"
-using Std::FS::get_file
+import * from "raylib"
+initialize(800, 600, "hello")
 
-if let file = get_file("data.json") && file.create() {
-    let json_data = JSON::stringify({
-        "name": "john",
-        "age": 18,
-    })
-
-    file.write(json_data)
+while !window_should_close() {
+    begin_drawing()
+	@ {
+		clear_background(0)
+		draw_text("hello world", get_mouse_x(), get_mouse_y(), 20, lightgray)
+	}
+    end_drawing()
 }
