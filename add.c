@@ -4,9 +4,9 @@
 #define EXPORT
 #endif
 
-
 struct Vec2 {
-	int x;
-	int y;
+  int x;
+  int y;
 };
+EXPORT struct Vec2 one() { return (struct Vec2){1, 2}; }
 EXPORT int get_x(struct Vec2 v) { return v.x; }
