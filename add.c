@@ -4,7 +4,9 @@
 #define EXPORT
 #endif
 
-#include <string.h>
-EXPORT int str_len(const char* s) { return (int)strlen(s); }
-EXPORT const char* greet(void) { return "hello from C"; }
-EXPORT int first_char(const char* s) { return s[0]; }
+
+struct Vec2 {
+	int x;
+	int y;
+};
+EXPORT int get_x(struct Vec2 v) { return v.x; }

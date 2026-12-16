@@ -1,0 +1,48 @@
+using Std::FFI::load
+
+const glfw = "glfw3.dll"
+const gl = "opengl32.dll"
+
+const glfw_init = load(glfw, "glfwInit", "() -> bool")
+const glfw_create_window = load(glfw, "glfwCreateWindow", "(i32, i32, str, u64, u64) -> u64")
+const glfw_make_context_current = load(glfw, "glfwMakeContextCurrent", "(u64) -> void")
+const glfw_window_should_close = load(glfw, "glfwWindowShouldClose", "(u64) -> bool")
+const glfw_poll_events = load(glfw, "glfwPollEvents", "() -> void")
+const glfw_swap_buffers = load(glfw, "glfwSwapBuffers", "(u64) -> void")
+const glfw_terminate = load(glfw, "glfwTerminate", "() -> void")
+
+const gl_clear_color = load(gl, "glClearColor", "(f32, f32, f32, f32) -> void")
+const gl_clear = load(gl, "glClear", "(u32) -> void")
+const gl_begin = load(gl, "glBegin", "(u32) -> void")
+const gl_end = load(gl, "glEnd", "() -> void")
+const gl_color3f = load(gl, "glColor3f", "(f32, f32, f32) -> void")
+const gl_vertex2f = load(gl, "glVertex2f", "(f32, f32) -> void")
+
+const GL_COLOR_BUFFER_BIT = 16384 // 0x4000
+const GL_TRIANGLES = 4        // 0x0004
+
+if glfw_init() {
+	let win = glfw_create_window(800, 600, "Ignite + OpenGL", 0, 0)
+	if win != 0 {
+		glfw_make_context_current(win)
+
+		while !glfw_window_should_close(win) {
+			glfw_poll_events()
+
+			gl_clear_color(0.09, 0.09, 0.13, 1.0)
+			gl_clear(GL_COLOR_BUFFER_BIT)
+
+			gl_begin(GL_TRIANGLES)
+			gl_color3f(1.0, 0.25, 0.25)
+			gl_vertex2f(0.0, 0.6)
+			gl_color3f(0.25, 1.0, 0.45)
+			gl_vertex2f(-0.6, -0.6)
+			gl_color3f(0.25, 0.65, 1.0)
+			gl_vertex2f(0.6, -0.6)
+			gl_end()
+
+			glfw_swap_buffers(win)
+		}
+	}
+	glfw_terminate()
+}
