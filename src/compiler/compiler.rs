@@ -3,7 +3,12 @@ use crate::{
     compiler::native_functions::NativeFunction,
     ffi::signature_parser::ExternFn,
     hash_u64,
-    language::{lexer::Lexer, nodes::Node, parser::Parser, token::TokenKind},
+    language::{
+        lexer::Lexer,
+        nodes::Node,
+        parser::{Parser, Pattern},
+        token::TokenKind,
+    },
     patch, patch_execute, rc, rc_str,
     virtual_machine::{
         inst::{
@@ -327,10 +332,10 @@ impl Compiler {
             } => self.compile_ternary_op(condition, true_expr, false_expr),
 
             Node::LetStatement {
-                names,
+                patterns,
                 values,
                 is_const,
-            } => self.compile_let(names, &mut values.clone(), *is_const, false),
+            } => self.compile_let(patterns, &mut values.clone(), *is_const),
             Node::SetVariable { target, value } => self.compile_set_variable(true, target, value),
             Node::ShorthandAssignment {
                 token,
@@ -396,13 +401,13 @@ impl Compiler {
                 else_block,
             ),
             Node::ForLoop {
-                var_name,
+                pattern,
                 expr,
                 block,
                 else_block,
             } => self.compile_for(
                 expr.requires_scope() || block.requires_scope(),
-                var_name,
+                pattern,
                 expr,
                 block,
                 else_block,
@@ -453,10 +458,12 @@ impl Compiler {
         self.compile_node(node);
 
         match node.as_ref() {
-            Node::LetStatement { names, .. } => {
-                for i in names {
-                    let id = self.intern(i);
+            Node::LetStatement { patterns, .. } => {
+                for name in patterns.iter().flat_map(Pattern::names) {
+                    let id = self.intern(&name);
+                    self.emit_load_local(&name);
                     self.instructions.push(Inst::EXPORT(id));
+                    self.instructions.push(Inst::POP);
                 }
             }
             Node::FunctionDefinition { name, .. } => {
@@ -869,30 +876,44 @@ impl Compiler {
         );
     }
 
-    pub fn compile_let(
-        &mut self,
-        names: &Vec<Rc<String>>,
-        values: &Vec<Option<Box<Node>>>,
-        is_const: bool,
-        is_lambda: bool,
-    ) {
-        let mut values = values.clone();
-        values.resize(names.len(), Some(boxed!(Node::NIL)));
-
-        for (i, value) in values.iter().enumerate() {
-            if let Some(val) = value {
-                self.compile_node(&**val)
-            } else {
-                self.instructions.push(Inst::PUSH(boxed!(Value::NIL)));
-            };
-
-            if !is_lambda {
-                self.emit_store_local(names[i].as_str(), is_const);
+    pub fn compile_pattern(&mut self, pattern: &Pattern, is_const: bool) {
+        match pattern {
+            Pattern::Ident(name) => self.emit_store_local(name, is_const),
+            Pattern::Wildcard => self.instructions.push(Inst::POP),
+            Pattern::Tuple(items) => {
+                for (i, item) in items.iter().enumerate() {
+                    if matches!(item, Pattern::Wildcard) {
+                        continue;
+                    }
+                    self.instructions.push(Inst::DUP);
+                    self.instructions
+                        .push(Inst::PUSH(boxed!(Value::Number(i as f64))));
+                    self.instructions.push(Inst::GET_PROP(false));
+                    self.compile_pattern(item, is_const);
+                }
+                self.instructions.push(Inst::POP); // drop the tuple itself
             }
         }
+    }
 
-        if !is_lambda {
-            self.emit_load_local(names[0].as_str());
+    pub fn compile_let(
+        &mut self,
+        patterns: &[Pattern],
+        values: &[Option<Box<Node>>],
+        is_const: bool,
+    ) {
+        for (i, pattern) in patterns.iter().enumerate() {
+            match values.get(i).and_then(|v| v.as_deref()) {
+                Some(v) => self.compile_node(v),
+                None => self.instructions.push(Inst::PUSH(boxed!(Value::NIL))),
+            }
+            self.compile_pattern(pattern, is_const);
+        }
+
+        // result of the let expression
+        match patterns.iter().flat_map(Pattern::names).next() {
+            Some(name) => self.emit_load_local(&name),
+            None => self.instructions.push(Inst::PUSH(boxed!(Value::NIL))),
         }
     }
 
@@ -1287,7 +1308,7 @@ impl Compiler {
     pub fn compile_for(
         &mut self,
         requires_scope: bool,
-        var_name: &Rc<String>,
+        pattern: &Pattern,
         expr: &Box<Node>,
         block: &Box<Node>,
         else_block: &Option<Box<Node>>,
@@ -1304,7 +1325,7 @@ impl Compiler {
         let loop_start_index = self.instructions.len();
 
         let for_iter = patch!(self.instructions);
-        self.emit_store_local(var_name.as_str(), false);
+        self.compile_pattern(pattern, false);
 
         if let Node::Block { name, body } = &**block {
             self.compile_block(name, body, false);
@@ -1591,12 +1612,16 @@ impl Compiler {
 
         for node in values {
             if let Node::LetStatement {
-                names: field_name_list,
+                patterns,
                 values: field_values,
                 is_const,
             } = node
             {
-                for (i, field_name) in field_name_list.iter().enumerate() {
+                for (i, pattern) in patterns.iter().enumerate() {
+                    let Pattern::Ident(field_name) = pattern else {
+                        panic!("Destructuring is not supported in class fields, got `{pattern:?}`");
+                    };
+
                     field_names.push((self.intern(field_name), *is_const));
 
                     match field_values.get(i).and_then(|v| v.as_deref()) {
@@ -1672,8 +1697,8 @@ impl Compiler {
         for i in items {
             let scope = self.scopes.last_mut().unwrap();
             match i {
-                Node::LetStatement { names, .. } => {
-                    for n in names {
+                Node::LetStatement { patterns, .. } => {
+                    for n in patterns.iter().flat_map(Pattern::names) {
                         scope.insert(n.to_string());
                     }
                 }
@@ -1693,18 +1718,21 @@ impl Compiler {
         for i in items {
             match i {
                 Node::LetStatement {
-                    names,
+                    patterns,
                     is_const,
                     values,
                 } => {
-                    for (idx, n) in names.iter().enumerate() {
-                        fields.push((hash_u64!(n), *is_const));
+                    for (idx, pattern) in patterns.iter().enumerate() {
                         match values.get(idx).and_then(|v| v.as_deref()) {
                             Some(v) => self.compile_node(v),
                             None => self.instructions.push(Inst::PUSH(boxed!(Value::NIL))),
                         }
-                        self.instructions.push(Inst::DUP);
-                        self.emit_store_local(n.as_str(), *is_const);
+                        self.compile_pattern(pattern, *is_const);
+
+                        for name in pattern.names() {
+                            fields.push((hash_u64!(&*name), *is_const));
+                            self.emit_load_local(&name);
+                        }
                     }
                 }
 

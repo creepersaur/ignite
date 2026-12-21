@@ -1,7 +1,7 @@
 #![allow(unused)]
 
 use core::panic;
-use std::{collections::HashMap, thread::current};
+use std::{collections::HashMap, rc::Rc, thread::current};
 
 use crate::{
     boxed,
@@ -30,6 +30,41 @@ struct Comment {
     at: usize,
     text: String,
     trailing: bool,
+}
+
+#[derive(Debug, Clone)]
+pub enum Pattern {
+    Ident(Rc<String>),
+    Wildcard, // `_`
+    Tuple(Vec<Pattern>),
+}
+
+impl Pattern {
+    pub fn names(&self) -> Vec<Rc<String>> {
+        match self {
+            Pattern::Ident(n) => vec![n.clone()],
+            Pattern::Wildcard => vec![],
+            Pattern::Tuple(items) => items.iter().flat_map(Pattern::names).collect(),
+        }
+    }
+}
+
+impl std::fmt::Display for Pattern {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Pattern::Ident(name) => write!(f, "{name}"),
+            Pattern::Wildcard => write!(f, "_"),
+            Pattern::Tuple(items) => {
+                let inner = items
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let comma = if items.len() == 1 { "," } else { "" };
+                write!(f, "({inner}{comma})")
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -233,6 +268,53 @@ impl Parser {
             TokenKind::LOOP => expr_stmt!(self.parse_loop()),
 
             _ => expr_stmt!(self.parse_expression()),
+        }
+    }
+
+    fn parse_pattern(&mut self) -> Result<Pattern, String> {
+        self.skip_new_lines();
+
+        let tok = self.current()?;
+        match tok.kind {
+            TokenKind::LPAREN => {
+                self.advance()?; // consume '('
+                let mut elements = vec![];
+
+                loop {
+                    self.skip_new_lines();
+                    if let Ok(next) = self.current()
+                        && next.kind == TokenKind::RPAREN
+                    {
+                        self.advance()?;
+                        break;
+                    }
+
+                    elements.push(self.parse_pattern()?);
+                    self.skip_new_lines();
+
+                    if let Ok(next) = self.current()
+                        && next.kind == TokenKind::COMMA
+                    {
+                        self.advance()?;
+                    } else {
+                        self.expect_and_consume(TokenKind::RPAREN)?;
+                        break;
+                    }
+                }
+
+                Ok(Pattern::Tuple(elements))
+            }
+            TokenKind::Identifier => {
+                let text = self.advance()?.get_text(&self.source).to_string();
+                if text == "_" {
+                    Ok(Pattern::Wildcard)
+                } else {
+                    Ok(Pattern::Ident(rc!(text)))
+                }
+            }
+            other => Err(format!(
+                "Expected pattern in destructuring, got `{other:?}`"
+            )),
         }
     }
 }
@@ -1257,7 +1339,7 @@ impl Parser {
     fn parse_let(&mut self, is_const: bool, restricted: bool) -> NodeResult {
         self.advance()?;
 
-        let mut names = vec![];
+        let mut patterns = vec![];
 
         loop {
             self.skip_new_lines();
@@ -1268,26 +1350,23 @@ impl Parser {
                 break;
             }
 
-            names.push(rc!(self
-                .expect_and_consume(TokenKind::Identifier)?
-                .get_text(&self.source)
-                .to_string()));
+            let pat = self.parse_pattern()?;
 
-            self.skip_new_lines();
-
-            if let Ok(x) = self.current()
+            if matches!(pat, Pattern::Ident(_))
+                && let Ok(x) = self.current()
                 && x.kind == TokenKind::COLON
             {
                 self.advance()?;
                 self.expect_and_consume(TokenKind::Identifier)?;
             }
 
+            patterns.push(pat);
             self.skip_new_lines();
 
             if let Ok(x) = self.current()
                 && x.kind == TokenKind::COMMA
             {
-                self.advance();
+                self.advance()?;
             } else {
                 self.skip_new_lines();
                 break;
@@ -1301,26 +1380,35 @@ impl Parser {
         {
             self.advance()?;
 
-            for i in names.iter() {
+            if patterns.len() == 1 && matches!(patterns[0], Pattern::Tuple(_)) {
                 let value = if restricted {
                     self.parse_equality()?
                 } else {
                     self.parse_expression()?
                 };
                 values.push(Some(boxed!(value)));
+            } else {
+                for _ in patterns.iter() {
+                    let value = if restricted {
+                        self.parse_equality()?
+                    } else {
+                        self.parse_expression()?
+                    };
+                    values.push(Some(boxed!(value)));
 
-                if let Ok(x) = self.check_current(TokenKind::COMMA)
-                    && x
-                {
-                    self.advance();
-                } else {
-                    break;
+                    if let Ok(x) = self.check_current(TokenKind::COMMA)
+                        && x
+                    {
+                        self.advance()?;
+                    } else {
+                        break;
+                    }
                 }
             }
         }
 
         Ok(Node::LetStatement {
-            names,
+            patterns,
             values,
             is_const,
         })
@@ -1657,10 +1745,7 @@ impl Parser {
     fn parse_for(&mut self) -> NodeResult {
         self.advance()?;
 
-        let var_name = rc!(self
-            .expect_and_consume(TokenKind::Identifier)?
-            .get_text(&self.source)
-            .to_string());
+        let pattern = self.parse_pattern()?;
 
         self.expect_and_consume(TokenKind::IN)?;
 
@@ -1677,7 +1762,7 @@ impl Parser {
         };
 
         Ok(Node::ForLoop {
-            var_name,
+            pattern,
             expr,
             block,
             else_block,

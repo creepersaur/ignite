@@ -1,0 +1,66 @@
+using Std::FFI::{alloc_f64, read_f64, free}
+
+extern "glfw3.dll" {
+	const fn glfwInit() -> bool
+	const fn glfwCreateWindow(i32, i32, str, u64, u64) -> u64
+	const fn glfwMakeContextCurrent(u64) -> void
+	const fn glfwWindowShouldClose(u64) -> bool
+	const fn glfwGetCursorPos(u64, *f64, *f64) -> void
+	const fn glfwPollEvents() -> void
+	const fn glfwSwapBuffers(u64) -> void
+	const fn glfwTerminate() -> void
+}
+
+let _mouseX, _mouseY = alloc_f64(0), alloc_f64(0)
+
+export class Window {
+	let handle = 0
+	let title = "Ignite + OpenGL"
+	let width = 800
+	let height = 600
+
+	constructor(self, width, height, title, func) {
+		self.width = width
+		self.height = height
+		self.title = title
+
+		if self.open() => func(self)
+	}
+
+	fn open(self) {
+		if !glfwInit() {
+			return false
+		}
+		self.handle = glfwCreateWindow(self.width, self.height, self.title, 0, 0)
+		if self.handle == 0 {
+			glfwTerminate()
+			return false
+		}
+		glfwMakeContextCurrent(self.handle)
+		return true
+	}
+
+	fn should_close(self) {
+		return glfwWindowShouldClose(self.handle)
+	}
+
+	fn poll_events(self) {
+		glfwPollEvents()
+		glfwGetCursorPos(self.handle, _mouseX, _mouseY);
+	}
+
+	fn mouse_position(self) => (read_f64(_mouseX), read_f64(_mouseY))
+
+	fn swap_buffers(self) {
+		glfwSwapBuffers(self.handle)
+	}
+
+	fn close(self) {
+		if self.handle != 0 {
+			glfwTerminate()
+			free(_mouseX)
+			free(_mouseY)
+			self.handle = 0
+		}
+	}
+}

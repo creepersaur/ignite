@@ -1,0 +1,27 @@
+import Gl, GL_COLOR_BUFFER_BIT from "gl"
+import Window from "window"
+
+new Window(800, 600, "Ignite + OpenGL", fn(win) {
+	let triangle = [
+		{ pos: { x: 0.0, y: 0.6 },   color: { r: 1.0, g: 0.25, b: 0.25 } },
+		{ pos: { x: -0.6, y: -0.6 }, color: { r: 0.25, g: 1.0, b: 0.45 } },
+		{ pos: { x: 0.6, y: -0.6 },  color: { r: 0.25, g: 0.65, b: 1.0 } },
+	]
+
+	while !win.should_close() {
+		win.poll_events()
+
+		Gl::clear_color(0.09, 0.09, 0.13, 1.0)
+		Gl::clear(GL_COLOR_BUFFER_BIT)
+
+		let (mx, my) = win.mouse_position()
+		triangle[2]["pos"]["x"] = mx / 400 - 1
+		triangle[2]["pos"]["y"] = 1 - my / 300
+		println(mx, my)
+		Gl::draw_triangles(triangle)
+
+		win.swap_buffers()
+	}
+
+	win.close()
+})

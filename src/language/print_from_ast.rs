@@ -347,7 +347,7 @@ impl AST {
                 }
                 s
             }
-			Node::Nop => "".into(),
+            Node::Nop => "".into(),
 
             // Expressions vs Statements
             Node::ExprStmt(node) => Self::print_at(node, indent),
@@ -523,16 +523,16 @@ impl AST {
 
             // STATEMENTS
             Node::LetStatement {
-                names,
+                patterns,
                 values,
                 is_const,
             } => {
                 let mut s = format!(
                     "{} {}",
                     if *is_const { "const" } else { "let" },
-                    names
+                    patterns
                         .iter()
-                        .map(|n| n.as_str())
+                        .map(ToString::to_string)
                         .collect::<Vec<_>>()
                         .join(", ")
                 );
@@ -615,14 +615,13 @@ impl AST {
                 s
             }
             Node::ForLoop {
-                var_name,
+                pattern,
                 expr,
                 block,
                 else_block,
             } => {
                 let mut s = format!(
-                    "for {} in {} {}",
-                    var_name,
+                    "for {pattern} in {} {}",
                     Self::print_at(expr, indent),
                     Self::print_body(block, indent, false)
                 );

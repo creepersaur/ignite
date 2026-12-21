@@ -559,11 +559,11 @@ impl AST {
             },
 
             Node::LetStatement {
-                names,
+                patterns,
                 values,
                 is_const,
             } => Node::LetStatement {
-                names,
+                patterns,
                 values: values
                     .into_iter()
                     .map(|v| v.map(|inner| boxed!(Self::fold_constants(*inner))))
@@ -642,12 +642,12 @@ impl AST {
                 else_block: else_block.map(|x| boxed!(Self::fold_constants(*x))),
             },
             Node::ForLoop {
-                var_name,
+                pattern,
                 expr,
                 block,
                 else_block,
             } => Node::ForLoop {
-                var_name,
+                pattern,
                 expr: boxed!(Self::fold_constants(*expr)),
                 block: boxed!(Self::fold_constants(*block)),
                 else_block: else_block.map(|x| boxed!(Self::fold_constants(*x))),

@@ -1,8 +1,7 @@
 use std::rc::Rc;
 
 use crate::{
-    ffi::signature_parser::ExternFn, language::token::TokenKind,
-    virtual_machine::libs::types::type_lib::TypeValue,
+    ffi::signature_parser::ExternFn, language::{parser::Pattern, token::TokenKind}, virtual_machine::libs::types::type_lib::TypeValue,
 };
 
 #[allow(unused)]
@@ -83,7 +82,7 @@ pub enum Node {
 
     // STATEMENTS
     LetStatement {
-        names: Vec<Rc<String>>,
+        patterns: Vec<Pattern>,
         values: Vec<Option<Box<Node>>>,
         is_const: bool,
     },
@@ -135,7 +134,7 @@ pub enum Node {
         else_block: Option<Box<Node>>,
     },
     ForLoop {
-        var_name: Rc<String>,
+        pattern: Pattern,
         expr: Box<Node>,
         block: Box<Node>,
         else_block: Option<Box<Node>>,

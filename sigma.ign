@@ -1,14 +1,1 @@
-using Std::FFI::{alloc_f64 as ref, read_f64 as deref, free}
-
-extern "add.dll" {
-	fn swap(*f64, *f64) -> void
-}
-
-let a, b = ref(10), ref(20)
-
-free(a)
-free(b)
-
-swap(a, b)
-
-println(deref(a), deref(b))
+import "opengl"
