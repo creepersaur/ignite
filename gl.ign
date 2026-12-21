@@ -1,0 +1,36 @@
+extern "opengl32.dll" {
+	const fn glClearColor(f32, f32, f32, f32) -> void
+	const fn glClear(u32) -> void
+	const fn glBegin(u32) -> void
+	const fn glEnd() -> void
+	const fn glColor3f(f32, f32, f32) -> void
+	const fn glVertex2f(f32, f32) -> void
+}
+
+export const GL_COLOR_BUFFER_BIT = 16384 // 0x4000
+export const GL_TRIANGLES = 4        // 0x0004
+
+export namespace Gl {
+	const fn clear_color(r, g, b, a) {
+		glClearColor(r, g, b, a)
+	}
+
+	const fn clear(mask) {
+		glClear(mask)
+	}
+
+	const fn vertex(pos, color) {
+		glColor3f(color["r"], color["g"], color["b"])
+		glVertex2f(pos["x"], pos["y"])
+	}
+
+	const fn draw_triangles(vertices) {
+		glBegin(GL_TRIANGLES)
+		@ {
+			for v in vertices {
+				vertex(v["pos"], v["color"])
+			}
+		}
+		glEnd()
+	}
+}

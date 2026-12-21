@@ -1,50 +1,22 @@
-extern "glfw3.dll" {
-	const fn glfwInit() -> bool
-	const fn glfwCreateWindow(i32, i32, str, u64, u64) -> u64
-	const fn glfwMakeContextCurrent(u64) -> void
-	const fn glfwWindowShouldClose(u64) -> bool
-	const fn glfwPollEvents() -> void
-	const fn glfwSwapBuffers(u64) -> void
-	const fn glfwTerminate() -> void
-}
+import Gl, GL_COLOR_BUFFER_BIT from "gl"
+import Window from "window"
 
-extern "opengl32.dll" {
-	type Color3 = struct { f32 r, f32 g, f32 b }
-	type Vec2 = struct { f32 x, f32 y }
+new Window(800, 600, "Ignite + OpenGL", fn(win) {
+	let triangle = [
+		{ pos: { x: 0.0, y: 0.6 },   color: { r: 1.0, g: 0.25, b: 0.25 } },
+		{ pos: { x: -0.6, y: -0.6 }, color: { r: 0.25, g: 1.0, b: 0.45 } },
+		{ pos: { x: 0.6, y: -0.6 },  color: { r: 0.25, g: 0.65, b: 1.0 } },
+	]
 
-	const fn glClearColor(f32, f32, f32, f32) -> void
-	const fn glClear(u32) -> void
-	const fn glBegin(u32) -> void
-	const fn glEnd() -> void
-	const fn glColor3f(f32, f32, f32) -> void
-	const fn glVertex2f(f32, f32) -> void
-}
+	while !win.should_close() {
+		win.poll_events()
 
-const GL_COLOR_BUFFER_BIT = 16384 // 0x4000
-const GL_TRIANGLES = 4        // 0x0004
+		Gl::clear_color(0.09, 0.09, 0.13, 1.0)
+		Gl::clear(GL_COLOR_BUFFER_BIT)
+		Gl::draw_triangles(triangle)
 
-if glfwInit() {
-	let win = glfwCreateWindow(800, 600, "Ignite + OpenGL", 0, 0)
-	if win != 0 {
-		glfwMakeContextCurrent(win)
-
-		while !glfwWindowShouldClose(win) {
-			glfwPollEvents()
-
-			glClearColor(0.09, 0.09, 0.13, 1.0)
-			glClear(GL_COLOR_BUFFER_BIT)
-
-			glBegin(GL_TRIANGLES)
-			glColor3f(1.0, 0.25, 0.25)
-			glVertex2f(0.0, 0.6)
-			glColor3f(0.25, 1.0, 0.45)
-			glVertex2f(-0.6, -0.6)
-			glColor3f(0.25, 0.65, 1.0)
-			glVertex2f(0.6, -0.6)
-			glEnd()
-
-			glfwSwapBuffers(win)
-		}
+		win.swap_buffers()
 	}
-	glfwTerminate()
-}
+
+	win.close()
+})

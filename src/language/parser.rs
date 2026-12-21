@@ -59,7 +59,7 @@ impl Parser {
             }
         }
         Self {
-            source,
+            source: source.trim().into(),
             tokens: clean,
             pos: 0,
             comments,
