@@ -1,12 +1,19 @@
+using Std::FFI::{alloc_f64, read_f64, free}
+
 extern "glfw3.dll" {
 	const fn glfwInit() -> bool
 	const fn glfwCreateWindow(i32, i32, str, u64, u64) -> u64
 	const fn glfwMakeContextCurrent(u64) -> void
 	const fn glfwWindowShouldClose(u64) -> bool
+	const fn glfwGetCursorPos(u64, *f64, *f64) -> void
 	const fn glfwPollEvents() -> void
 	const fn glfwSwapBuffers(u64) -> void
 	const fn glfwTerminate() -> void
+	const fn glfwSwapInterval(i32) -> void
+	const fn glfwGetKey(u64, i32) -> i32
 }
+
+let _mouseX, _mouseY = alloc_f64(0), alloc_f64(0)
 
 export class Window {
 	let handle = 0
@@ -32,6 +39,7 @@ export class Window {
 			return false
 		}
 		glfwMakeContextCurrent(self.handle)
+		glfwSwapInterval(1)
 		return true
 	}
 
@@ -41,7 +49,12 @@ export class Window {
 
 	fn poll_events(self) {
 		glfwPollEvents()
+		glfwGetCursorPos(self.handle, _mouseX, _mouseY);
 	}
+
+	fn mouse_position(self) => (read_f64(_mouseX), read_f64(_mouseY))
+
+	fn key_down(self, key) => glfwGetKey(self.handle, key) == 1
 
 	fn swap_buffers(self) {
 		glfwSwapBuffers(self.handle)
@@ -50,6 +63,8 @@ export class Window {
 	fn close(self) {
 		if self.handle != 0 {
 			glfwTerminate()
+			free(_mouseX)
+			free(_mouseY)
 			self.handle = 0
 		}
 	}

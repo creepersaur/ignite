@@ -1,193 +1,280 @@
-import Gl, GL_COLOR_BUFFER_BIT from "gl"
-import Window from "window"
+// import Window from "window"
 
-const SHAPES = [
-    [[-1, 0], [0, 0], [1, 0], [2, 0]],   // I
-    [[0, 0], [1, 0], [0, 1], [1, 1]],    // O
-    [[-1, 0], [0, 0], [1, 0], [0, 1]],   // T
-    [[-1, 0], [0, 0], [0, 1], [1, 1]],   // Z
-    [[0, 0], [1, 0], [-1, 1], [0, 1]],   // S
-    [[-1, 0], [0, 0], [1, 0], [-1, 1]],  // J
-    [[-1, 0], [0, 0], [1, 0], [1, 1]],   // L
-]
+// extern "msvcrt.dll" {
+//     const fn sin(f64) -> f64
+//     const fn cos(f64) -> f64
+//     const fn floor(f64) -> f64
+// }
 
-const COLORS = [
-    { r: 0.2, g: 0.9, b: 0.9 }, { r: 0.95, g: 0.85, b: 0.2 },
-    { r: 0.7, g: 0.3, b: 0.9 }, { r: 0.95, g: 0.3, b: 0.3 },
-    { r: 0.3, g: 0.9, b: 0.4 }, { r: 0.3, g: 0.45, b: 0.95 },
-    { r: 0.95, g: 0.6, b: 0.2 },
-]
+// extern "opengl32.dll" {
+//     const fn glEnable(u32) -> void
+//     const fn glDisable(u32) -> void
+//     const fn glClearColor(f32, f32, f32, f32) -> void
+//     const fn glClear(u32) -> void
+//     const fn glMatrixMode(u32) -> void
+//     const fn glLoadIdentity() -> void
+//     const fn glPushMatrix() -> void
+//     const fn glPopMatrix() -> void
+//     const fn glFrustum(f64, f64, f64, f64, f64, f64) -> void
+//     const fn glTranslatef(f32, f32, f32) -> void
+//     const fn glRotatef(f32, f32, f32, f32) -> void
+//     const fn glBegin(u32) -> void
+//     const fn glEnd() -> void
+//     const fn glColor3f(f32, f32, f32) -> void
+//     const fn glVertex3f(f32, f32, f32) -> void
+//     const fn glGenLists(i32) -> u32
+//     const fn glNewList(u32, u32) -> void
+//     const fn glEndList() -> void
+//     const fn glCallList(u32) -> void
+// }
 
-fn row() => [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+// // world is 16 x 8 x 16, split into 4 x 4 chunks of 4 x 8 x 4
 
-let board = [
-    row(), row(), row(), row(), row(), row(), row(), row(), row(), row(),
-    row(), row(), row(), row(), row(), row(), row(), row(), row(), row(),
-]
+// // neighbor offset, shade, 4 corners
+// const FACES = [
+//     [[1, 0, 0], 0.8,  [[1,0,0], [1,1,0], [1,1,1], [1,0,1]]],
+//     [[-1, 0, 0], 0.7, [[0,0,0], [0,1,0], [0,1,1], [0,0,1]]],
+//     [[0, 1, 0], 1.0,  [[0,1,0], [1,1,0], [1,1,1], [0,1,1]]],
+//     [[0, -1, 0], 0.4, [[0,0,0], [1,0,0], [1,0,1], [0,0,1]]],
+//     [[0, 0, 1], 0.6,  [[0,0,1], [1,0,1], [1,1,1], [0,1,1]]],
+//     [[0, 0, -1], 0.5, [[0,0,0], [1,0,0], [1,1,0], [0,1,0]]],
+// ]
 
-let seed = 1234
-let kind = 0
-let cells = SHAPES[0]
-let px = 4
-let py = 1
-let score = 0
+// const EDGES = [
+//     [[0,0,0], [1,0,0]], [[0,1,0], [1,1,0]], [[0,0,1], [1,0,1]], [[0,1,1], [1,1,1]],
+//     [[0,0,0], [0,1,0]], [[1,0,0], [1,1,0]], [[0,0,1], [0,1,1]], [[1,0,1], [1,1,1]],
+//     [[0,0,0], [0,0,1]], [[1,0,0], [1,0,1]], [[0,1,0], [0,1,1]], [[1,1,0], [1,1,1]],
+// ]
 
-fn fits(shape, x, y) {
-    for c in shape {
-        let cx = x + c[0]
-        let cy = y + c[1]
-        if cx < 0 || cx > 9 || cy > 19 => return false
-        if cy >= 0 {
-            if board[cy][cx] != 0 => return false
-        }
-    }
-    return true
-}
+// const CHUNKS = 16            // chunks per side
+// const WIDTH = CHUNKS * 4    // blocks per side
+// const LAYER = WIDTH * WIDTH // blocks per y level
+// const TOTAL = CHUNKS * CHUNKS
 
-fn spawn() {
-    seed = (seed * 75 + 74) % 65537
-    kind = seed % 7
-    cells = SHAPES[kind]
-    px = 4
-    py = 1
+// let world = []
 
-    if !fits(cells, px, py) {
-        print($"Game over! Lines: {score}")
-        score = 0
-        for y in 0..20 {
-            for x in 0..10 => board[y][x] = 0
-        }
-    }
-}
+// fn inside(x, y, z) => x >= 0 && x < WIDTH && y >= 0 && y < 8 && z >= 0 && z < WIDTH
 
-fn rotate() {
-    if kind == 1 => return
+// fn get(x, y, z) {
+//     if !inside(x, y, z) => return 0
+//     return world[x + z * WIDTH + y * LAYER]
+// }
 
-    let turned = [
-        [0 - cells[0][1], cells[0][0]],
-        [0 - cells[1][1], cells[1][0]],
-        [0 - cells[2][1], cells[2][0]],
-        [0 - cells[3][1], cells[3][0]],
-    ]
+// // pseudo-random 0..1 for a grid point
+// fn hash(x, z) => ((x * x * 71 + z * z * 37 + x * z * 113 + 29) % 1009) / 1009.0
 
-    // try in place, then nudge off walls
-    for kick in [0, -1, 1, -2, 2] {
-        if fits(turned, px + kick, py) {
-            cells = turned
-            px = px + kick
-            return
-        }
-    }
-}
+// // smoothly blend between grid points
+// fn noise(x, z, scale) {
+//     let gx = floor(x / scale)
+//     let gz = floor(z / scale)
+//     let tx = x / scale - gx
+//     let tz = z / scale - gz
+//     tx = tx * tx * (3 - 2 * tx)
+//     tz = tz * tz * (3 - 2 * tz)
 
-fn clear_lines() {
-    for r in 0..20 {
-        let full = true
-        for x in 0..10 {
-            if board[r][x] == 0 => full = false
-        }
+//     let a = hash(gx, gz) + (hash(gx + 1, gz) - hash(gx, gz)) * tx
+//     let b = hash(gx, gz + 1) + (hash(gx + 1, gz + 1) - hash(gx, gz + 1)) * tx
+//     return a + (b - a) * tz
+// }
 
-        if full {
-            let y = r
-            while y > 0 {
-                for x in 0..10 => board[y][x] = board[y - 1][x]
-                y = y - 1
-            }
-            for x in 0..10 => board[0][x] = 0
-            score = score + 1
-        }
-    }
-}
+// fn generate() {
+//     for y in 0..8 {
+//         for z in 0..WIDTH {
+// 			for x in 0..WIDTH {
+//                 let height = 1 + noise(x, z, 8) * 5 + noise(x, z, 4) * 1.5
+//                 if y <= height {
+//                     world.push(1)
+//                 } else {
+//                     world.push(0)
+//                 }
+//             }
+//         }
+//     }
+// }
 
-// returns false if the piece locked
-fn fall() {
-    if fits(cells, px, py + 1) {
-        py = py + 1
-        return true
-    }
+// fn build(mesh, cx, cz) {
+//     glNewList(mesh + cx + cz * CHUNKS, 4864) // GL_COMPILE
+//     glBegin(7)                          // GL_QUADS
 
-    for c in cells {
-        if py + c[1] >= 0 => board[py + c[1]][px + c[0]] = kind + 1
-    }
-    clear_lines()
-    spawn()
-    return false
-}
+//     for y in 0..8 {
+//         for z in (cz * 4)..(cz * 4 + 4) {
+//             for x in (cx * 4)..(cx * 4 + 4) {
+//                 if get(x, y, z) == 1 {
+//                     for f in FACES {
+//                         let n = f[0]
+//                         if get(x + n[0], y + n[1], z + n[2]) == 0 {
+//                             let s = f[1]
+//                             if y > 3 {
+//                                 glColor3f(0.3 * s, 0.8 * s, 0.3 * s)
+//                             } else {
+//                                 glColor3f(0.6 * s, 0.45 * s, 0.3 * s)
+//                             }
+//                             for c in f[2] => glVertex3f(x + c[0], y + c[1], z + c[2])
+//                         }
+//                     }
+//                 }
+//             }
+//         }
+//     }
 
-// grid cell to screen quad
-fn draw_cell(x, y, color) {
-    let l = (260 + x * 28) / 400.0 - 1.0
-    let r = (260 + x * 28 + 26) / 400.0 - 1.0
-    let t = 1.0 - (20 + y * 28) / 300.0
-    let b = 1.0 - (20 + y * 28 + 26) / 300.0
+//     glEnd()
+//     glEndList()
+// }
 
-    Gl::draw_triangles([
-        { pos: { x: l, y: t }, color: color },
-        { pos: { x: r, y: t }, color: color },
-        { pos: { x: r, y: b }, color: color },
-        { pos: { x: l, y: t }, color: color },
-        { pos: { x: r, y: b }, color: color },
-        { pos: { x: l, y: b }, color: color },
-    ])
-}
+// // rebuild the edited chunk, plus neighbors if the block is on a border
+// fn rebuild(mesh, x, z) {
+//     let cx = floor(x / 4)
+//     let cz = floor(z / 4)
+//     build(mesh, cx, cz)
 
-new Window(800, 600, "Ignite Tetris", fn(win) {
-    let empty = { r: 0.15, g: 0.15, b: 0.2 }
-    let timer = 0
-    let was_left = false
-    let was_right = false
-    let was_up = false
-    let was_space = false
+//     if x % 4 == 3 && cx < CHUNKS - 1 => build(mesh, cx + 1, cz)
+// 	if z % 4 == 3 && cz < CHUNKS - 1 => build(mesh, cx, cz + 1)
+//     if z % 4 == 0 && cz > 0 => build(mesh, cx, cz - 1)
+//     if z % 4 == 3 && cz < 3 => build(mesh, cx, cz + 1)
+// }
 
-    spawn()
+// // returns (found, x, y, z, empty index before the hit)
+// fn raycast(x, y, z, dx, dy, dz) {
+//     let last = -1
+//     for i in 1..200 {
+//         let bx = floor(x + dx * i * 0.1)
+//         let by = floor(y + dy * i * 0.1)
+//         let bz = floor(z + dz * i * 0.1)
 
-    while !win.should_close() {
-        win.poll_events()
+//         if inside(bx, by, bz) {
+//             let index = bx + bz * WIDTH + by * LAYER
+//             if world[index] == 1 => return (true, bx, by, bz, last)
+//             last = index
+//         }
+//     }
+//     return (false, 0, 0, 0, -1)
+// }
 
-        let left = win.key_down(263)
-        let right = win.key_down(262)
-        let up = win.key_down(265)
-        let down = win.key_down(264)
-        let space = win.key_down(32)
+// fn draw_outline(x, y, z) {
+//     glColor3f(1.0, 1.0, 1.0)
+//     glBegin(1) // GL_LINES
+//     for edge in EDGES {
+//         for c in edge {
+//             // slightly bigger than the block so it isn't hidden
+//             glVertex3f(x + c[0] * 1.01 - 0.005, y + c[1] * 1.01 - 0.005, z + c[2] * 1.01 - 0.005)
+//         }
+//     }
+//     glEnd()
+// }
 
-        if left && !was_left && fits(cells, px - 1, py) => px = px - 1
-        if right && !was_right && fits(cells, px + 1, py) => px = px + 1
-        if up && !was_up => rotate()
+// fn draw_crosshair() {
+//     glDisable(2929) // GL_DEPTH_TEST
+//     glMatrixMode(5889)
+//     glPushMatrix()
+//     glLoadIdentity()
+//     glMatrixMode(5888)
+//     glLoadIdentity()
 
-        if space && !was_space {
-            while fall() {}
-            timer = 0
-        }
+//     glColor3f(1.0, 1.0, 1.0)
+//     glBegin(1)
+//     glVertex3f(-0.02, 0.0, 0.0)
+//     glVertex3f(0.02, 0.0, 0.0)
+//     glVertex3f(0.0, -0.027, 0.0)
+//     glVertex3f(0.0, 0.027, 0.0)
+//     glEnd()
 
-        was_left = left
-        was_right = right
-        was_up = up
-        was_space = space
+//     glMatrixMode(5889)
+//     glPopMatrix()
+//     glMatrixMode(5888)
+//     glEnable(2929)
+// }
 
-        timer = timer + 1
-        if timer >= 30 || (down && timer >= 3) {
-            fall()
-            timer = 0
-        }
+// new Window(800, 600, "Ignite Voxels", fn(win) {
+//     let x = 8.0
+//     let y = 10.0
+//     let z = 22.0
+//     let yaw = 0.0
+//     let pitch = -25.0
+//     let was_q = false
+//     let was_e = false
 
-        Gl::clear_color(0.09, 0.09, 0.13, 1.0)
-        Gl::clear(GL_COLOR_BUFFER_BIT)
+//     generate()
+//     let x = WIDTH / 2.0
+// 	let z = WIDTH + 6.0
 
-        for y in 0..20 {
-            for x in 0..10 {
-                let v = board[y][x]
-                if v == 0 {
-                    draw_cell(x, y, empty)
-                } else {
-                    draw_cell(x, y, COLORS[v - 1])
-                }
-            }
-        }
+// 	let mesh = glGenLists(TOTAL)
+// 	for cz in 0..CHUNKS {
+// 		for cx in 0..CHUNKS => build(mesh, cx, cz)
+// 	}
 
-        for c in cells => draw_cell(px + c[0], py + c[1], COLORS[kind])
+//     glEnable(2929)     // GL_DEPTH_TEST
+//     glMatrixMode(5889) // GL_PROJECTION
+//     glLoadIdentity()
+//     glFrustum(-0.0667, 0.0667, -0.05, 0.05, 0.1, 100.0)
+//     glMatrixMode(5888) // GL_MODELVIEW
 
-        win.swap_buffers()
-    }
+//     win.lock_cursor()
+//     win.poll_events()
+//     let (last_x, last_y) = win.mouse_position()
 
-    win.close()
-})
+//     while !win.should_close() {
+//         win.poll_events()
+//         if win.key_down(256) => break // Esc quits
+
+//         // look
+//         let (mx, my) = win.mouse_position()
+//         yaw += (mx - last_x) * 0.15
+//         pitch -= (my - last_y) * 0.15
+//         last_x = mx
+//         last_y = my
+
+//         if pitch > 89 => pitch = 89
+//         if pitch < -89 => pitch = -89
+
+//         let ry = yaw * 0.0174533
+//         let rp = pitch * 0.0174533
+//         let fx = sin(ry)
+//         let fz = 0 - cos(ry)
+
+//         // move
+//         let forward = 0
+//         let side = 0
+//         if win.key_down(87) => forward += 0.15 // W
+//         if win.key_down(83) => forward -= 0.15 // S
+//         if win.key_down(68) => side += 0.15    // D
+//         if win.key_down(65) => side -= 0.15    // A
+
+//         x += fx * forward - fz * side
+//         z += fz * forward + fx * side
+//         if win.key_down(32) => y += 0.15  // Space
+//         if win.key_down(340) => y -= 0.15 // Left Shift
+
+//         // break / place
+//         let q = win.mouse_down(0)
+//         let e = win.mouse_down(1)
+//         let (found, bx, by, bz, last) = raycast(x, y, z, fx * cos(rp), sin(rp), fz * cos(rp))
+
+//         if found && q && !was_q {
+// 			world[bx + bz * WIDTH + by * LAYER] = 0
+//             rebuild(mesh, bx, bz)
+//         }
+//         if found && e && !was_e && last >= 0 {
+//             world[last] = 1
+//             rebuild(mesh, last % WIDTH, floor(last / WIDTH) % WIDTH)
+//         }
+//         was_q = q
+//         was_e = e
+
+//         // draw
+//         glClearColor(0.5, 0.7, 0.95, 1.0)
+//         glClear(16640)
+
+//         glLoadIdentity()
+//         glRotatef(0 - pitch, 1.0, 0.0, 0.0)
+//         glRotatef(yaw, 0.0, 1.0, 0.0)
+//         glTranslatef(0 - x, 0 - y, 0 - z)
+//         for i in 0..TOTAL => glCallList(mesh + i)
+
+//         if found => draw_outline(bx, by, bz)
+//         draw_crosshair()
+
+//         win.swap_buffers()
+//     }
+
+//     win.close()
+// })

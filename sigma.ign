@@ -1,1 +1,594 @@
-import "opengl"
+import Window from "window"
+
+extern "msvcrt.dll" {
+    const fn sin(f64) -> f64
+    const fn cos(f64) -> f64
+    const fn floor(f64) -> f64
+    const fn malloc(u64) -> u64
+    const fn memset(u64, i32, u64) -> u64
+    const fn free(u64) -> void
+}
+
+extern "C:/Windows/System32/winmm.dll" {
+    const fn PlaySoundA(u64, u64, u32) -> bool
+}
+
+extern "opengl32.dll" {
+    const fn glEnable(u32) -> void
+    const fn glDisable(u32) -> void
+    const fn glClearColor(f32, f32, f32, f32) -> void
+    const fn glClear(u32) -> void
+    const fn glMatrixMode(u32) -> void
+    const fn glLoadIdentity() -> void
+    const fn glPushMatrix() -> void
+    const fn glPopMatrix() -> void
+    const fn glFrustum(f64, f64, f64, f64, f64, f64) -> void
+    const fn glTranslatef(f32, f32, f32) -> void
+    const fn glRotatef(f32, f32, f32, f32) -> void
+    const fn glBegin(u32) -> void
+    const fn glEnd() -> void
+    const fn glColor3f(f32, f32, f32) -> void
+    const fn glVertex3f(f32, f32, f32) -> void
+    const fn glTexCoord2f(f32, f32) -> void
+    const fn glBindTexture(u32, u32) -> void
+    const fn glTexImage2D(u32, i32, i32, i32, i32, i32, u32, u32, u64) -> void
+    const fn glTexParameteri(u32, u32, i32) -> void
+    const fn glGenLists(i32) -> u32
+    const fn glNewList(u32, u32) -> void
+    const fn glEndList() -> void
+    const fn glCallList(u32) -> void
+	const fn glPointSize(f32) -> void
+	const fn glLineWidth(f32) -> void
+}
+
+const CHUNKS = 8
+const WIDTH = CHUNKS * 4
+const HEIGHT = 20
+const LAYER = WIDTH * WIDTH
+
+// blocks: 0 air, 1 grass, 2 dirt, 3 stone, 4 wood, 5 leaves
+
+const FACES = [
+    [[1, 0, 0], 0.8,  [[1,0,0], [1,1,0], [1,1,1], [1,0,1]]],
+    [[-1, 0, 0], 0.7, [[0,0,0], [0,1,0], [0,1,1], [0,0,1]]],
+    [[0, 1, 0], 1.0,  [[0,1,0], [1,1,0], [1,1,1], [0,1,1]]],
+    [[0, -1, 0], 0.4, [[0,0,0], [1,0,0], [1,0,1], [0,0,1]]],
+    [[0, 0, 1], 0.6,  [[0,0,1], [1,0,1], [1,1,1], [0,1,1]]],
+    [[0, 0, -1], 0.5, [[0,0,0], [1,0,0], [1,1,0], [0,1,0]]],
+]
+
+let world = []
+
+fn inside(x, y, z) => x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT && z >= 0 && z < WIDTH
+
+fn get(x, y, z) {
+    if !inside(x, y, z) => return 0
+    return world[x + z * WIDTH + y * LAYER]
+}
+
+fn put(x, y, z, block) {
+    if inside(x, y, z) => world[x + z * WIDTH + y * LAYER] = block
+}
+
+fn hash(x, z) => ((x * x * 71 + z * z * 37 + x * z * 113 + 29) % 1009) / 1009.0
+
+fn noise(x, z, scale) {
+    let gx = floor(x / scale)
+    let gz = floor(z / scale)
+    let tx = x / scale - gx
+    let tz = z / scale - gz
+    tx = tx * tx * (3 - 2 * tx)
+    tz = tz * tz * (3 - 2 * tz)
+
+    let a = hash(gx, gz) + (hash(gx + 1, gz) - hash(gx, gz)) * tx
+    let b = hash(gx, gz + 1) + (hash(gx + 1, gz + 1) - hash(gx, gz + 1)) * tx
+    return a + (b - a) * tz
+}
+
+fn surface(x, z) => floor(3 + noise(x, z, 16) * 6 + noise(x, z, 4) * 1.5)
+
+fn tree(x, z) {
+    let y = surface(x, z) + 1
+
+    for dy in 3..6 {
+        let r = 2
+        if dy == 5 => r = 1
+        for dz in (0 - r)..(r + 1) {
+            for dx in (0 - r)..(r + 1) => put(x + dx, y + dy, z + dz, 5)
+        }
+    }
+    for dy in 0..5 => put(x, y + dy, z, 4)
+}
+
+fn generate() {
+    for i in 0..(LAYER * HEIGHT) => world.push(0)
+
+    for z in 0..WIDTH {
+        for x in 0..WIDTH {
+            let top = surface(x, z)
+            for y in 0..(top + 1) {
+                let block = 3
+                if y > top - 3 => block = 2
+                if y == top => block = 1
+                put(x, y, z, block)
+            }
+        }
+    }
+
+    for z in 2..(WIDTH - 2) {
+        for x in 2..(WIDTH - 2) {
+            if hash(x + 7, z + 3) > 0.985 => tree(x, z)
+        }
+    }
+}
+
+// 128x16 atlas, 8 tiles
+fn make_textures() {
+    // grass top, grass side, dirt, stone, bark, leaves, wood end, unused
+    let colors = [
+        [90,190,70], [150,105,70], [150,105,70], [130,130,130],
+        [120,85,50], [50,130,40], [180,140,85], [0,0,0],
+    ]
+    let pixels = malloc(6144)
+
+    for py in 0..16 {
+        for px in 0..128 {
+            let tile = floor(px / 16)
+            let color = colors[tile]
+            let shade = 0.75 + hash(px, py) * 0.25
+
+            if tile == 1 && py >= 12 => color = colors[0]
+            if tile == 4 && px % 4 == 0 => shade = shade * 0.7
+
+            let at = pixels + (py * 128 + px) * 3
+            for i in 0..3 => memset(at + i, floor(color[i] * shade), 1)
+        }
+    }
+
+    glBindTexture(3553, 1)
+    glTexParameteri(3553, 10241, 9728)
+    glTexParameteri(3553, 10240, 9728)
+    glTexImage2D(3553, 0, 6407, 128, 16, 0, 6407, 5121, pixels)
+    free(pixels)
+}
+
+// ny is the face direction: 1 top, -1 bottom, 0 side
+fn tile_for(block, ny) {
+    if block == 1 {
+        if ny == 1 => return 0
+        if ny == 0 => return 1
+        return 2
+    }
+    if block == 4 {
+        if ny == 0 => return 4
+        return 6
+    }
+    if block == 5 => return 5
+    return block // dirt 2, stone 3
+}
+
+fn build(mesh, cx, cz) {
+    glNewList(mesh + cx + cz * CHUNKS, 4864)
+    glBegin(7)
+
+    for y in 0..HEIGHT {
+        for z in (cz * 4)..(cz * 4 + 4) {
+            for x in (cx * 4)..(cx * 4 + 4) {
+                let block = get(x, y, z)
+                if block != 0 {
+                    for f in FACES {
+                        let n = f[0]
+                        if get(x + n[0], y + n[1], z + n[2]) == 0 {
+                            let s = f[1]
+                            glColor3f(s, s, s)
+                            let tile = tile_for(block, n[1])
+
+                            for c in f[2] {
+                                let u = c[0]
+                                let v = c[1]
+                                if n[0] != 0 => u = c[2]
+                                if n[1] != 0 => v = c[2]
+
+                                glTexCoord2f((tile + u * 0.998 + 0.001) / 8.0, v)
+                                glVertex3f(x + c[0], y + c[1], z + c[2])
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    glEnd()
+    glEndList()
+}
+
+fn rebuild(mesh, x, z) {
+    let cx = floor(x / 4)
+    let cz = floor(z / 4)
+    build(mesh, cx, cz)
+
+    if x % 4 == 0 && cx > 0 => build(mesh, cx - 1, cz)
+    if x % 4 == 3 && cx < CHUNKS - 1 => build(mesh, cx + 1, cz)
+    if z % 4 == 0 && cz > 0 => build(mesh, cx, cz - 1)
+    if z % 4 == 3 && cz < CHUNKS - 1 => build(mesh, cx, cz + 1)
+}
+
+// player box: 0.6 wide, 1.8 tall, y is the feet
+fn collides(x, y, z) {
+    if y < 0 => return true
+    for by in floor(y)..(floor(y + 1.79) + 1) {
+        for bz in floor(z - 0.3)..(floor(z + 0.3) + 1) {
+            for bx in floor(x - 0.3)..(floor(x + 0.3) + 1) {
+                if get(bx, by, bz) != 0 => return true
+            }
+        }
+    }
+    return false
+}
+
+// returns (found, x, y, z, empty index before the hit)
+fn raycast(x, y, z, dx, dy, dz) {
+    let last = -1
+    for i in 1..120 {
+        let bx = floor(x + dx * i * 0.05)
+        let by = floor(y + dy * i * 0.05)
+        let bz = floor(z + dz * i * 0.05)
+
+        if inside(bx, by, bz) {
+            let index = bx + bz * WIDTH + by * LAYER
+            if world[index] != 0 => return (true, bx, by, bz, last)
+            last = index
+        }
+    }
+    return (false, 0, 0, 0, -1)
+}
+
+const EDGES = [
+    [[0,0,0], [1,0,0]], [[0,1,0], [1,1,0]], [[0,0,1], [1,0,1]], [[0,1,1], [1,1,1]],
+    [[0,0,0], [0,1,0]], [[1,0,0], [1,1,0]], [[0,0,1], [0,1,1]], [[1,0,1], [1,1,1]],
+    [[0,0,0], [0,0,1]], [[1,0,0], [1,0,1]], [[0,1,0], [0,1,1]], [[1,1,0], [1,1,1]],
+]
+
+fn draw_outline(x, y, z) {
+    glColor3f(0.0, 0.0, 0.0)
+    glLineWidth(3.0) // outline thickness in pixels
+    glBegin(1)
+    for edge in EDGES {
+        for c in edge {
+            glVertex3f(x + c[0] * 1.01 - 0.005, y + c[1] * 1.01 - 0.005, z + c[2] * 1.01 - 0.005)
+        }
+    }
+    glEnd()
+    glLineWidth(1.0)
+}
+
+// crosshair and held block
+fn draw_hud(held) {
+    glDisable(2929)
+    glMatrixMode(5889)
+    glPushMatrix()
+    glLoadIdentity()
+    glMatrixMode(5888)
+    glLoadIdentity()
+
+    glColor3f(1.0, 1.0, 1.0)
+    glBegin(1)
+    glVertex3f(-0.02, 0.0, 0.0)
+    glVertex3f(0.02, 0.0, 0.0)
+    glVertex3f(0.0, -0.027, 0.0)
+    glVertex3f(0.0, 0.027, 0.0)
+    glEnd()
+
+    let tile = tile_for(held, 0)
+    let left = tile / 8.0
+    let right = (tile + 0.998) / 8.0
+
+    glEnable(3553)
+    glBegin(7)
+    glTexCoord2f(left, 0.0)
+    glVertex3f(0.72, -0.9, 0.0)
+    glTexCoord2f(right, 0.0)
+    glVertex3f(0.9, -0.9, 0.0)
+    glTexCoord2f(right, 1.0)
+    glVertex3f(0.9, -0.66, 0.0)
+    glTexCoord2f(left, 1.0)
+    glVertex3f(0.72, -0.66, 0.0)
+    glEnd()
+    glDisable(3553)
+
+    glMatrixMode(5889)
+    glPopMatrix()
+    glMatrixMode(5888)
+    glEnable(2929)
+}
+
+// frames (at 60 FPS) needed to break each block type
+const HARDNESS = [0, 30, 25, 70, 55, 10]
+const DEBRIS = [[0,0,0], [0.35,0.75,0.3], [0.6,0.4,0.25], [0.5,0.5,0.5], [0.45,0.3,0.2], [0.2,0.5,0.15]]
+
+// line segments on a face: u1, v1, u2, v2
+const CRACKS = [
+    [0.5,0.5,0.65,0.6], [0.5,0.5,0.35,0.35], [0.65,0.6,0.7,0.85], [0.35,0.35,0.1,0.3],
+    [0.5,0.5,0.4,0.75], [0.65,0.6,0.9,0.5], [0.35,0.35,0.45,0.1], [0.4,0.75,0.15,0.9],
+    [0.7,0.85,0.9,0.95], [0.45,0.1,0.75,0.2],
+]
+
+let seed = 99
+fn random() {
+    seed = (seed * 75 + 74) % 65537
+    return seed / 65537.0
+}
+
+// writes a number as little-endian bytes
+fn write(at, value, bytes) {
+    for i in 0..bytes {
+        memset(at + i, value % 256, 1)
+        value = floor(value / 256)
+    }
+}
+
+// decaying noise as an 8-bit mono WAV; higher hold = deeper sound
+fn make_sound(length, hold, volume) {
+    let data = malloc(44 + length)
+
+    write(data, 1179011410, 4)     // "RIFF"
+    write(data + 4, 36 + length, 4)
+    write(data + 8, 1163280727, 4) // "WAVE"
+    write(data + 12, 544501094, 4) // "fmt "
+    write(data + 16, 16, 4)
+    write(data + 20, 1, 2)         // PCM
+    write(data + 22, 1, 2)         // mono
+    write(data + 24, 11025, 4)     // sample rate
+    write(data + 28, 11025, 4)     // bytes per second
+    write(data + 32, 1, 2)
+    write(data + 34, 8, 2)         // bits per sample
+    write(data + 36, 1635017060, 4) // "data"
+    write(data + 40, length, 4)
+
+    let value = 0.0
+	let smooth = 0.0
+	for i in 0..length {
+		if i % hold == 0 => value = random() * 2 - 1
+		smooth += (value - smooth) * 0.15 // cuts the harsh highs
+		let fade = 1 - i / length
+		memset(data + 44 + i, floor(128 + smooth * fade * fade * fade * volume), 1)
+	}
+    return data
+}
+
+fn play(sound) {
+    PlaySoundA(sound, 0, 7) // async, from memory, no default beep
+}
+
+fn crack_point(x, y, z, n, u, v) {
+    let px = x + u
+    let py = y + v
+    let pz = z + u
+    if n[1] != 0 => pz = z + v
+    if n[0] != 0 => px = x + 0.5 + n[0] * 0.506
+    if n[1] != 0 => py = y + 0.5 + n[1] * 0.506
+    if n[2] != 0 => pz = z + 0.5 + n[2] * 0.506
+    glVertex3f(px, py, pz)
+}
+
+fn draw_cracks(x, y, z, amount) {
+    glColor3f(0.05, 0.05, 0.05)
+    glLineWidth(4.0) // thickness in pixels
+    glBegin(1)
+    for f in FACES {
+        for i in 0..floor(amount * 10) {
+            let c = CRACKS[i]
+            crack_point(x, y, z, f[0], c[0], c[1])
+            crack_point(x, y, z, f[0], c[2], c[3])
+        }
+    }
+    glEnd()
+    glLineWidth(1.0) // keep the outline and crosshair thin
+}
+
+// particle: x, y, z, vx, vy, vz, life, block
+fn burst(li, x, y, z, block) {
+    for i in 0..24 {
+        li.push([
+            x + random(), y + random(), z + random(),
+            (random() - 0.5) * 0.08, random() * 0.1, (random() - 0.5) * 0.08,
+            30 + random() * 30, block,
+        ])
+    }
+}
+
+fn update_particles(li, dt) {
+    let alive = []
+    glPointSize(6.0)
+    glBegin(0) // GL_POINTS
+    for p in li {
+        p[4] = p[4] - 0.006 * dt
+        let nx = p[0] + p[3] * dt
+        let ny = p[1] + p[4] * dt
+        let nz = p[2] + p[5] * dt
+
+        if get(floor(nx), floor(ny), floor(nz)) == 0 {
+            p[0] = nx
+            p[1] = ny
+            p[2] = nz
+        }
+        p[6] = p[6] - dt
+
+        if p[6] > 0 {
+            let c = DEBRIS[p[7]]
+            glColor3f(c[0], c[1], c[2])
+            glVertex3f(p[0], p[1], p[2])
+            alive.push(p)
+        }
+    }
+    glEnd()
+    return alive
+}
+
+new Window(800, 600, "Ignite Craft", fn(win) {
+    generate()
+    make_textures()
+
+    let mesh = glGenLists(CHUNKS * CHUNKS)
+    for cz in 0..CHUNKS {
+        for cx in 0..CHUNKS => build(mesh, cx, cz)
+    }
+
+    let x = WIDTH / 2.0
+    let y = HEIGHT + 0.0 // drop in from the sky
+    let z = WIDTH / 2.0
+    let vy = 0.0
+    let grounded = false
+    let yaw = 0.0
+    let pitch = 0.0
+    let held = 1
+    let was_q = false
+    let was_e = false
+
+    glEnable(2929)
+    glMatrixMode(5889)
+    glLoadIdentity()
+    glFrustum(-0.0667, 0.0667, -0.05, 0.05, 0.1, 1000.0)
+    glMatrixMode(5888)
+
+    win.lock_cursor()
+    win.poll_events()
+    let (last_x, last_y) = win.mouse_position()
+
+	let last_time = win.get_time()
+	let target = -1
+	let progress = 0.0
+	let particles = []
+
+	let dig_sound = make_sound(600, 2, 110)
+	let break_sound = make_sound(2000, 3, 200)
+	let place_sound = make_sound(900, 5, 180)
+	let tap = 0.0
+
+    while !win.should_close() {
+        win.poll_events()
+		let now = win.get_time()
+		let dt = (now - last_time) * 60
+		last_time = now
+		if dt > 3 => dt = 3
+
+        if win.key_down(256) => break
+
+        let (mx, my) = win.mouse_position()
+        yaw += (mx - last_x) * 0.15
+        pitch -= (my - last_y) * 0.15
+        last_x = mx
+        last_y = my
+        if pitch > 89 => pitch = 89
+        if pitch < -89 => pitch = -89
+
+        let ry = yaw * 0.0174533
+        let rp = pitch * 0.0174533
+        let fx = sin(ry)
+        let fz = 0 - cos(ry)
+
+        // walk
+        let forward = 0
+		let side = 0
+		if win.key_down(87) => forward += 0.07
+		if win.key_down(83) => forward -= 0.07
+		if win.key_down(68) => side += 0.07
+		if win.key_down(65) => side -= 0.07
+		if win.key_down(340) => forward = forward * 1.4
+
+		let nx = x + (fx * forward - fz * side) * dt
+		let nz = z + (fz * forward + fx * side) * dt
+		if !collides(nx, y, z) => x = nx
+		if !collides(x, y, nz) => z = nz
+
+		if win.key_down(32) && grounded => vy = 0.15
+		vy -= 0.009 * dt
+		if vy < -0.4 => vy = -0.4
+
+		grounded = false
+		let ny = y + vy * dt
+		if collides(x, ny, z) {
+			if vy < 0 {
+				y = floor(ny) + 1
+				grounded = true
+			}
+			vy = 0.0
+		} else {
+			y = ny
+		}
+
+        // hotbar: keys 1 to 5
+        for i in 1..6 {
+            if win.key_down(48 + i) => held = i
+        }
+
+        let q = win.mouse_down(0)
+        let e = win.mouse_down(1)
+        let (found, bx, by, bz, last) = raycast(x, y + 1.6, z, fx * cos(rp), sin(rp), fz * cos(rp))
+
+        let aim = -1
+		if found => aim = bx + bz * WIDTH + by * LAYER
+
+		// looking away or releasing resets progress
+		if !q || aim != target => progress = 0.0
+		target = aim
+
+		if found && q {
+			let block = world[aim]
+			progress += dt
+			tap -= dt
+			if tap <= 0 {
+				play(dig_sound)
+				tap = 14
+			}
+
+			if progress >= HARDNESS[block] {
+				put(bx, by, bz, 0)
+				rebuild(mesh, bx, bz)
+				burst(particles, bx, by, bz, block)
+				play(break_sound)
+				progress = 0.0
+				found = false
+			}
+		} else {
+			tap = 0
+		}
+
+		if found && e && !was_e && last >= 0 {
+			world[last] = held
+			if collides(x, y, z) {
+				world[last] = 0 // don't build inside yourself
+			} else {
+				rebuild(mesh, last % WIDTH, floor(last / WIDTH) % WIDTH)
+				play(place_sound)
+			}
+		}
+        was_q = q
+        was_e = e
+
+        glClearColor(0.5, 0.7, 0.95, 1.0)
+        glClear(16640)
+
+        glLoadIdentity()
+        glRotatef(0 - pitch, 1.0, 0.0, 0.0)
+        glRotatef(yaw, 0.0, 1.0, 0.0)
+        glTranslatef(0 - x, 0 - y - 1.6, 0 - z)
+
+        glEnable(3553)
+        for i in 0..(CHUNKS * CHUNKS) => glCallList(mesh + i)
+        glDisable(3553)
+
+        particles = update_particles(particles, dt)
+
+		if found {
+			draw_outline(bx, by, bz)
+			if progress > 0 => draw_cracks(bx, by, bz, progress / HARDNESS[world[target]])
+		}
+        draw_hud(held)
+
+        win.swap_buffers()
+    }
+
+    win.close()
+})

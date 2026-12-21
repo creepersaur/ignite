@@ -1,10 +1,17 @@
 extern "opengl32.dll" {
-	const fn glClearColor(f32, f32, f32, f32) -> void
-	const fn glClear(u32) -> void
-	const fn glBegin(u32) -> void
-	const fn glEnd() -> void
-	const fn glColor3f(f32, f32, f32) -> void
-	const fn glVertex2f(f32, f32) -> void
+    const fn glEnable(u32) -> void
+    const fn glClearColor(f32, f32, f32, f32) -> void
+    const fn glClear(u32) -> void
+    const fn glMatrixMode(u32) -> void
+    const fn glLoadIdentity() -> void
+    const fn glFrustum(f64, f64, f64, f64, f64, f64) -> void
+    const fn glTranslatef(f32, f32, f32) -> void
+    const fn glRotatef(f32, f32, f32, f32) -> void
+    const fn glBegin(u32) -> void
+    const fn glEnd() -> void
+    const fn glColor3f(f32, f32, f32) -> void
+    const fn glVertex3f(f32, f32, f32) -> void
+	const fn glPointSize(f32) -> void
 }
 
 export const GL_COLOR_BUFFER_BIT = 16384 // 0x4000

@@ -26,10 +26,8 @@ export namespace Gl {
 
 	const fn draw_triangles(vertices) {
 		glBegin(GL_TRIANGLES)
-		@ {
-			for v in vertices {
-				vertex(v["pos"], v["color"])
-			}
+		for v in vertices {
+			vertex(v["pos"], v["color"])
 		}
 		glEnd()
 	}

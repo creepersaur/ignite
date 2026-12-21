@@ -11,6 +11,9 @@ extern "glfw3.dll" {
 	const fn glfwTerminate() -> void
 	const fn glfwSwapInterval(i32) -> void
 	const fn glfwGetKey(u64, i32) -> i32
+	const fn glfwSetInputMode(u64, i32, i32) -> void
+	const fn glfwGetMouseButton(u64, i32) -> i32
+    const fn glfwGetTime() -> f64
 }
 
 let _mouseX, _mouseY = alloc_f64(0), alloc_f64(0)
@@ -28,6 +31,8 @@ export class Window {
 
 		if self.open() => func(self)
 	}
+
+	fn get_time(self) => glfwGetTime()
 
 	fn open(self) {
 		if !glfwInit() {
@@ -52,10 +57,6 @@ export class Window {
 		glfwGetCursorPos(self.handle, _mouseX, _mouseY);
 	}
 
-	fn mouse_position(self) => (read_f64(_mouseX), read_f64(_mouseY))
-
-	fn key_down(self, key) => glfwGetKey(self.handle, key) == 1
-
 	fn swap_buffers(self) {
 		glfwSwapBuffers(self.handle)
 	}
@@ -68,4 +69,15 @@ export class Window {
 			self.handle = 0
 		}
 	}
+
+	fn mouse_position(self) => (read_f64(_mouseX), read_f64(_mouseY))
+
+	fn key_down(self, key) => glfwGetKey(self.handle, key) == 1
+
+	fn lock_cursor(self) {
+		glfwSetInputMode(self.handle, 208897, 212995) // hide and lock
+		glfwSetInputMode(self.handle, 208899, 1)
+	}
+
+	fn mouse_down(self, button) => glfwGetMouseButton(self.handle, button) == 1
 }
