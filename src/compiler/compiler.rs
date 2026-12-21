@@ -405,13 +405,7 @@ impl Compiler {
                 expr,
                 block,
                 else_block,
-            } => self.compile_for(
-                expr.requires_scope() || block.requires_scope(),
-                pattern,
-                expr,
-                block,
-                else_block,
-            ),
+            } => self.compile_for(true, pattern, expr, block, else_block),
 
             Node::BreakStatement(value) => self.compile_break(value),
             Node::ContinueStatement => self.compile_continue(),
@@ -604,18 +598,11 @@ impl Compiler {
             }
         }
 
-        if all_literals && !values.is_empty() {
-            if is_tuple {
-                self.instructions
-                    .push(Inst::PUSH(boxed!(Value::Tuple(TList::new(rc!(
-                        RefCell::new(folded_values)
-                    ))))));
-            } else {
-                self.instructions
-                    .push(Inst::PUSH(boxed!(Value::List(TList::new(rc!(
-                        RefCell::new(folded_values)
-                    ))))));
-            }
+        if all_literals && is_tuple && !values.is_empty() {
+            self.instructions
+                .push(Inst::PUSH(boxed!(Value::Tuple(TList::new(rc!(
+                    RefCell::new(folded_values)
+                ))))));
             return;
         }
 
@@ -1068,6 +1055,11 @@ impl Compiler {
                 jump_if_false,
                 Inst::JUMP_IF_FALSE(self.instructions.len() as u32)
             );
+
+            if requires_scope {
+                // false path needs its own cleanup
+                self.instructions.push(Inst::POP_SCOPE);
+            }
         };
 
         handler(&**condition, &**block);
