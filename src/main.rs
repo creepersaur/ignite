@@ -74,7 +74,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     /////////////////////
 
     let (mut compiler, entry_module) = Compiler::new("sigma.ign".into());
-    let mut vm = VM::new(entry_module);
+    let mut vm = VM::new(entry_module, args.contains(&"step".to_string()));
     if args.contains(&"no_expose".to_string()) {
         vm.expose_interns = false;
     }

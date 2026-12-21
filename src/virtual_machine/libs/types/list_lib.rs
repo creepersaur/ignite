@@ -137,7 +137,7 @@ impl ListLib {
             if let Value::Function(f) = func {
                 for i in inner.values.borrow().iter() {
                     vm.state.stack.push(i.clone());
-                    vm.call_function(*f.clone(), 1);
+                    vm.call_function(&f, 1);
                     vm.run(false, true);
                     let new_value = vm.pop();
                     new_array.push(new_value);
@@ -161,7 +161,7 @@ impl ListLib {
                 for (i, v) in inner.values.borrow().iter().enumerate() {
                     vm.state.stack.push(v.clone());
                     vm.state.stack.push(Value::Number(i as f64));
-                    vm.call_function(*f.clone(), 2);
+                    vm.call_function(&f, 2);
                     vm.run(false, true);
                     let new_value = vm.pop();
                     new_array.push(new_value);
@@ -183,7 +183,7 @@ impl ListLib {
             if let Value::Function(f) = func {
                 for i in inner.values.borrow().iter() {
                     vm.state.stack.push(i.clone());
-                    vm.call_function(*f.clone(), 1);
+                    vm.call_function(&f, 1);
                     vm.run(false, true);
                     vm.pop();
                 }
@@ -205,7 +205,7 @@ impl ListLib {
             if let Value::Function(f) = func {
                 for i in inner.values.borrow().iter() {
                     vm.state.stack.push(i.clone());
-                    vm.call_function(*f.clone(), 1);
+                    vm.call_function(&f, 1);
                     vm.run(false, true);
                     let new_value = vm.pop();
                     if new_value.is_truthy() {
@@ -229,7 +229,7 @@ impl ListLib {
             if let Value::Function(f) = func {
                 inner.values.borrow_mut().retain(|i| {
                     vm.state.stack.push(i.clone());
-                    vm.call_function(*f.clone(), 1);
+                    vm.call_function(&f, 1);
                     vm.run(false, true);
                     let new_value = vm.pop();
                     new_value.is_truthy()
@@ -401,7 +401,7 @@ impl ListLib {
 
                 vm.state.stack.push(a.clone());
                 vm.state.stack.push(b.clone());
-                vm.call_function(*f.clone(), 2);
+                vm.call_function(&f, 2);
                 vm.run(false, true);
                 let result = vm.pop();
 

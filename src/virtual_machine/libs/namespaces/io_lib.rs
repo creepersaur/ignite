@@ -158,7 +158,7 @@ impl IOLib {
                     .get(&hash_u64!("__tostring__"))
                 {
                     vm.state.stack.push(x.clone());
-                    vm.call_function(*f.clone(), 1);
+                    vm.call_function(&f, 1);
                     vm.run(false, true);
 
                     let str = vm.pop();
@@ -187,7 +187,7 @@ impl IOLib {
                     .get(&hash_u64!("__tostring__"))
                 {
                     vm.state.stack.push(x.clone());
-                    vm.call_function(*f.clone(), 1);
+                    vm.call_function(&f, 1);
                     vm.run(false, true);
 
                     let str = vm.pop();

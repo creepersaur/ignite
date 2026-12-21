@@ -40,7 +40,13 @@ use crate::{
 use core::panic;
 use lz4_flex::frame::{FrameDecoder, FrameEncoder};
 use simply_colored::*;
-use std::{cell::RefCell, collections::HashMap, io::Read, rc::Rc, sync::Arc};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    io::{BufRead, Read, Write},
+    rc::Rc,
+    sync::Arc,
+};
 
 const ORANGE: &str = "\x1b[38;2;255;150;60m";
 const BLUE: &str = "\x1b[38;2;115;165;255m"; // #73a5ff
@@ -104,275 +110,124 @@ pub struct VM {
 
     pub intern_table: HashMap<u64, Rc<str>>,
     pub expose_interns: bool,
+    pub step_debug: bool,
+    pub step_breakpoints: Vec<usize>,
 }
 
-#[allow(unused)]
+// DEBUG
 impl VM {
-    pub fn new(first_module: Rc<RefCell<Module>>) -> Self {
-        Self {
-            state: ExecState::new(first_module.clone()),
-            parked: Vec::new(),
-
-            modules: HashMap::new(),
-            instructions: Arc::from(vec![]),
-            constants: Vec::with_capacity(150),
-            globals: first_module.borrow().globals.clone(),
-            libraries: Self::initialize_libs(),
-            intern_table: HashMap::new(),
-            expose_interns: true,
-        }
-    }
-
-    pub fn initialize_globals() -> HashMap<u64, (Value, bool)> {
-        let mut globals = HashMap::new();
-        globals.insert(hash_u64!("Std"), (load_standard_namespace(), true));
-
-        // Global Builtins
-        globals.insert(
-            hash_u64!("println"),
-            (lib_function!("IO", "write_line"), false),
-        );
-        globals.insert(hash_u64!("print"), (lib_function!("IO", "write"), false));
-        globals.insert(
-            hash_u64!("typeof"),
-            (lib_function!("type", "typeof"), false),
-        );
-        globals.insert(
-            hash_u64!("baseof"),
-            (lib_function!("type", "baseof"), false),
-        );
-        globals.insert(
-            hash_u64!("assert"),
-            (lib_function!("type", "assert"), false),
-        );
-
-        return globals;
-    }
-
-    pub fn initialize_libs() -> HashMap<u64, Box<dyn Library>> {
-        let mut libs: HashMap<_, Box<dyn Library>> = HashMap::new();
-
-        // primitive types
-        libs.insert(hash_u64!("type"), boxed!(TypeLib));
-        libs.insert(hash_u64!("string"), boxed!(StringLib));
-        libs.insert(hash_u64!("list"), boxed!(ListLib));
-        libs.insert(hash_u64!("tuple"), boxed!(TupleLib));
-        libs.insert(hash_u64!("dict"), boxed!(DictLib));
-        libs.insert(hash_u64!("enum"), boxed!(EnumLib));
-
-        // Other types
-        libs.insert(hash_u64!("File"), boxed!(FileLib));
-        libs.insert(hash_u64!("Directory"), boxed!(DirectoryLib));
-        libs.insert(hash_u64!("ForeignFn"), boxed!(ForeignFnLib));
-
-        // namespaces
-        libs.insert(hash_u64!("Math"), boxed!(MathLib));
-        libs.insert(hash_u64!("IO"), boxed!(IOLib));
-        libs.insert(hash_u64!("FS"), boxed!(FSLib));
-        libs.insert(hash_u64!("Random"), boxed!(RandomLib));
-        libs.insert(hash_u64!("FFI"), boxed!(FFILIB));
-        libs.insert(hash_u64!("JSON"), boxed!(JSONLib));
-
-        libs
-    }
-
-    pub fn advance(&mut self) {
-        self.state.pos += 1;
-    }
-
-    // pub fn push_inst(&mut self, instruction: Inst) {
-    //     self.instructions.push(instruction);
-    // }
-
-    #[inline]
-    pub fn pop(&mut self) -> Value {
-        return self.state.stack.pop().unwrap();
-    }
-
-    #[inline]
-    pub fn pop_or_nil(&mut self) -> Value {
-        return self.state.stack.pop().unwrap_or(Value::NIL);
-    }
-
-    #[inline]
-    pub fn pop_two(&mut self) -> (Value, Value) {
-        let right = self
-            .state
-            .stack
-            .pop()
-            .expect("Stack underflow: missing right operand");
-        let left = self
-            .state
-            .stack
-            .pop()
-            .expect("Stack underflow: missing left operand");
-
-        (left, right)
-    }
-
-    #[allow(unused)]
-    pub fn push_constants(&mut self, constants: Vec<Value>) {
-        self.constants.extend(constants);
-    }
-
-    pub fn call_function(&mut self, f: TFunction, mut args_count: u16) {
-        let stack_len = self.state.stack.len();
-        let stack_start = stack_len - args_count as usize;
-        if let Some(target) = f.target {
-            self.state.stack.push(target.as_ref().clone());
-            args_count += 1;
-        }
-
-        if let Some((library, method)) = f.handler {
-            if let Some(this) = f.this {
-                self.state.stack.push(*this);
-                args_count += 1;
+    pub fn format_inst(&self, idx: usize, inst: &Inst, depth: i32) -> String {
+        let display = match inst {
+            Inst::PUSH_SCOPE => Some(format!("PUSH_SCOPE  +(depth: ({depth}))")),
+            Inst::POP_SCOPE => Some(format!("POP_SCOPE   -(depth: ({depth}))")),
+            Inst::EXPORT(id) => Some(format!("EXPORT({})", self.lookup_intern(*id))),
+            Inst::LOAD(id) => Some(format!("LOAD({})", self.lookup_intern(*id))),
+            Inst::SET(id) => Some(format!("SET({})", self.lookup_intern(*id))),
+            Inst::LOAD_LOCAL { id, depth } => Some(format!(
+                "LOAD_LOCAL({}, depth: {})",
+                self.lookup_intern(*id),
+                depth
+            )),
+            Inst::LOAD_GLOBAL(id) => Some(format!("LOAD_GLOBAL({})", self.lookup_intern(*id))),
+            Inst::STORE_LOCAL { id, depth } => Some(format!(
+                "STORE_LOCAL({}, depth: {})",
+                self.lookup_intern(*id),
+                depth
+            )),
+            Inst::STORE_LOCAL_CONST { id, depth } => Some(format!(
+                "STORE_LOCAL_CONST({}, depth: {})",
+                self.lookup_intern(*id),
+                depth
+            )),
+            Inst::STORE_GLOBAL(id) => Some(format!("STORE_GLOBAL({})", self.lookup_intern(*id))),
+            Inst::STORE_GLOBAL_CONST(id) => {
+                Some(format!("STORE_GLOBAL_CONST({})", self.lookup_intern(*id)))
             }
-            let stack_start = self.state.stack.len() - args_count as usize;
-            let mut args = self.state.stack.split_off(stack_start);
-            args.reverse();
-
-            if let Some(lib) = self.libraries.get(&library) {
-                if let Some(func) = lib.get_function(method) {
-                    let value = func(self, args);
-                    self.state.stack.push(value);
-                } else {
-                    panic!(
-                        "Unknown function `{}` on lib `{}`",
-                        self.lookup_intern(method),
-                        lib.get_name()
-                    )
-                }
-            } else {
-                panic!(
-                    "Library not found for handler key: {} (method: {})",
-                    library,
-                    self.lookup_intern(method)
-                );
+            Inst::SET_GLOBAL(id) => Some(format!("SET_GLOBAL({})", self.lookup_intern(*id))),
+            Inst::SET_LOCAL { id, scope_idx } => Some(format!(
+                "SET_LOCAL({}, depth: {scope_idx})",
+                self.lookup_intern(*id)
+            )),
+            Inst::SET_UPVALUE { id, scope_idx } => Some(format!(
+                "SET_UPVALUE({}, depth: {scope_idx})",
+                self.lookup_intern(*id)
+            )),
+            Inst::LOAD_UPVALUE { id, scope_idx } => Some(format!(
+                "LOAD_UPVALUE({}, depth: {})",
+                self.lookup_intern(*id),
+                scope_idx
+            )),
+            Inst::MAKE_CLOSURE(layout) => {
+                let ClosureLayout { entry, captures } = &**layout;
+                Some(format!(
+                    "MAKE_CLOSURE(entry: {}, captures: {:?})",
+                    entry, captures
+                ))
             }
-        } else {
-            let module = f.module.as_ref().unwrap();
-            self.instructions = module.borrow().instructions.clone();
-            self.globals = module.borrow().globals.clone();
-
-            self.state.call_stack.push(CallFrame {
-                scope_base: self.state.locals.len(),
-                return_addr: self.state.pos,
-                stack_len: self.state.stack.len(),
-                iter_base: self.state.iterators.len(),
-                args_count: args_count as usize,
-                upvalues: f.upvalues,
-                module: module.clone(),
-            });
-            self.state.pos = f.entry;
-        }
-    }
-
-    pub fn fast_call(&mut self, func: NativeFunction, args_count: u16) -> Value {
-        let stack_len = self.state.stack.len();
-        let stack_start = stack_len - args_count as usize;
-        let args = &mut self.state.stack[stack_start..];
-
-        // Stuff that needs `__tostring__` go in here ;-;
-        'requires_tostring: {
-            if args.iter().any(|x| {
-                if let Value::ClassObject(obj) = x
-                    && obj
-                        .base
-                        .borrow()
-                        .functions
-                        .borrow()
-                        .contains_key(&hash_u64!("__tostring__"))
-                {
-                    true
-                } else {
-                    false
-                }
-            }) {
-                let value = match func {
-                    NativeFunction::Print => {
-                        let args = args.into();
-                        IOLib::write(self, args)
-                    }
-                    NativeFunction::Println => {
-                        let args = args.into();
-                        IOLib::write_line(self, args)
-                    }
-
-                    _ => {
-                        break 'requires_tostring;
-                    }
-                };
-
-                self.state.stack.truncate(stack_len - args_count as usize);
-
-                return value;
-            }
-        }
-
-        let value = match func {
-            NativeFunction::Print => IOLib::write_fast(args),
-            NativeFunction::Println => IOLib::write_line_fast(args),
-            NativeFunction::Typeof => TypeLib::typeof_fast(args),
-            NativeFunction::Baseof => TypeLib::baseof_fast(args),
-            NativeFunction::Assert => TypeLib::assert_fast(args),
-
-            _ => panic!("Unknown fast_call function: {func:?}"),
+            Inst::GET_PROP_BY_ID(id, is_static) => Some(format!(
+                "GET_PROP_BY_ID({}, static: {is_static})",
+                self.lookup_intern(*id)
+            )),
+            Inst::SET_PROP_BY_ID(id, is_static) => Some(format!(
+                "SET_PROP_BY_ID({}, static: {is_static})",
+                self.lookup_intern(*id)
+            )),
+            Inst::STRUCT(fields) => Some(format!(
+                "STRUCT({:?})",
+                fields
+                    .iter()
+                    .map(|x| self.lookup_intern(*x))
+                    .collect::<Vec<_>>()
+            )),
+            Inst::MAKE_CLASS { .. } => Some("MAKE_CLASS".into()),
+            Inst::MAKE_CLASS_CONSTRUCTOR { .. } => Some("MAKE_CLASS".into()),
+            _ => None,
         };
 
-        self.state.stack.truncate(stack_len - args_count as usize);
+        let s = display.unwrap_or_else(|| format!("{inst:?}"));
+        let mut parts = s.splitn(2, '(');
+        let opcode = parts.next().unwrap_or("");
+        let rest = parts.next().unwrap_or("");
 
-        value
-    }
+        let color = if matches!(inst, Inst::EXIT | Inst::RETURN(..)) {
+            RED
+        } else if matches!(
+            inst,
+            Inst::LIST(_)
+                | Inst::TUPLE(..)
+                | Inst::DICT(..)
+                | Inst::ENUM(..)
+                | Inst::STRUCT(..)
+                | Inst::RANGE_EXCLUSIVE
+                | Inst::RANGE_INCLUSIVE
+                | Inst::MAKE_CLASS { .. }
+                | Inst::MAKE_CLASS_CONSTRUCTOR { .. }
+                | Inst::MAKE_CLOSURE { .. }
+        ) {
+            GREEN
+        } else if matches!(inst, Inst::IMPORT { .. } | Inst::EXPORT(..)) {
+            MAGENTA
+        } else if matches!(inst, Inst::NOP) {
+            BLACK
+        } else {
+            BLUE
+        };
 
-    pub fn handle_operator_overload(
-        &mut self,
-        handled: &mut bool,
-        a: &Value,
-        b: &Value,
-        function: u64,
-        reflected_function: u64,
-    ) {
-        if let Value::ClassObject(obj) = a {
-            if let Some(Value::Function(func)) =
-                obj.base.borrow().functions.borrow().get(&function).cloned()
-            {
-                *handled = true;
-                self.state.stack.push(b.clone());
-                self.state.stack.push(a.clone());
+        let border = if depth < 0 { RED } else { BLACK };
+        let mut out = format!("{ORANGE}{idx:>3}{border} │ {color}{opcode}{RESET}");
 
-                self.call_function(*func, 2);
-                self.run(false, true);
+        if !rest.is_empty() {
+            let inner = rest.strip_suffix(')').unwrap_or(rest);
+            out.push_str(&format!("{BLACK} │ {PURPLE}{inner}{RESET}"));
+        }
+
+        if let Inst::LOAD_CONST(x) = inst {
+            if let Some(val) = self.constants.get(*x as usize) {
+                out.push_str(&format!(" {BLACK}{val:?}{RESET}"));
             }
         }
 
-        if !*handled && let Value::ClassObject(obj) = b {
-            if let Some(Value::Function(func)) = obj
-                .base
-                .borrow()
-                .functions
-                .borrow()
-                .get(&reflected_function)
-                .cloned()
-            {
-                *handled = true;
-                self.state.stack.push(a.clone());
-                self.state.stack.push(b.clone());
-
-                self.call_function(*func, 2);
-                self.run(false, true);
-            }
-        }
-    }
-
-    pub fn lookup_intern(&self, id: u64) -> Rc<str> {
-        if !self.expose_interns {
-            return rc_str!("<unknown>");
-        }
-        self.intern_table
-            .get(&id)
-            .unwrap_or(&rc_str!("<unknown>"))
-            .clone()
+        out
     }
 
     pub fn print_instructions(&self) {
@@ -425,9 +280,8 @@ impl VM {
                     self.lookup_intern(*id)
                 )),
                 Inst::LOAD_UPVALUE { id, scope_idx } => Some(format!(
-                    "LOAD_UPVALUE({}, depth: {})",
+                    "LOAD_UPVALUE({}, depth: {scope_idx})",
                     self.lookup_intern(*id),
-                    depth
                 )),
                 Inst::MAKE_CLOSURE(layout) => {
                     let ClosureLayout { entry, captures } = &**layout;
@@ -583,6 +437,279 @@ impl VM {
     }
 }
 
+#[allow(unused)]
+impl VM {
+    pub fn new(first_module: Rc<RefCell<Module>>, step_debug: bool) -> Self {
+        Self {
+            state: ExecState::new(first_module.clone()),
+            parked: Vec::new(),
+
+            modules: HashMap::new(),
+            instructions: Arc::from(vec![]),
+            constants: Vec::with_capacity(150),
+            globals: first_module.borrow().globals.clone(),
+            libraries: Self::initialize_libs(),
+
+            intern_table: HashMap::new(),
+            expose_interns: true,
+            step_breakpoints: vec![],
+            step_debug,
+        }
+    }
+
+    pub fn initialize_globals() -> HashMap<u64, (Value, bool)> {
+        let mut globals = HashMap::new();
+        globals.insert(hash_u64!("Std"), (load_standard_namespace(), true));
+
+        // Global Builtins
+        globals.insert(
+            hash_u64!("println"),
+            (lib_function!("IO", "write_line"), false),
+        );
+        globals.insert(hash_u64!("print"), (lib_function!("IO", "write"), false));
+        globals.insert(
+            hash_u64!("typeof"),
+            (lib_function!("type", "typeof"), false),
+        );
+        globals.insert(
+            hash_u64!("baseof"),
+            (lib_function!("type", "baseof"), false),
+        );
+        globals.insert(
+            hash_u64!("assert"),
+            (lib_function!("type", "assert"), false),
+        );
+
+        return globals;
+    }
+
+    pub fn initialize_libs() -> HashMap<u64, Box<dyn Library>> {
+        let mut libs: HashMap<_, Box<dyn Library>> = HashMap::new();
+
+        // primitive types
+        libs.insert(hash_u64!("type"), boxed!(TypeLib));
+        libs.insert(hash_u64!("string"), boxed!(StringLib));
+        libs.insert(hash_u64!("list"), boxed!(ListLib));
+        libs.insert(hash_u64!("tuple"), boxed!(TupleLib));
+        libs.insert(hash_u64!("dict"), boxed!(DictLib));
+        libs.insert(hash_u64!("enum"), boxed!(EnumLib));
+
+        // Other types
+        libs.insert(hash_u64!("File"), boxed!(FileLib));
+        libs.insert(hash_u64!("Directory"), boxed!(DirectoryLib));
+        libs.insert(hash_u64!("ForeignFn"), boxed!(ForeignFnLib));
+
+        // namespaces
+        libs.insert(hash_u64!("Math"), boxed!(MathLib));
+        libs.insert(hash_u64!("IO"), boxed!(IOLib));
+        libs.insert(hash_u64!("FS"), boxed!(FSLib));
+        libs.insert(hash_u64!("Random"), boxed!(RandomLib));
+        libs.insert(hash_u64!("FFI"), boxed!(FFILIB));
+        libs.insert(hash_u64!("JSON"), boxed!(JSONLib));
+
+        libs
+    }
+
+    pub fn advance(&mut self) {
+        self.state.pos += 1;
+    }
+
+    // pub fn push_inst(&mut self, instruction: Inst) {
+    //     self.instructions.push(instruction);
+    // }
+
+    #[inline]
+    pub fn pop(&mut self) -> Value {
+        return self.state.stack.pop().unwrap();
+    }
+
+    #[inline]
+    pub fn pop_or_nil(&mut self) -> Value {
+        return self.state.stack.pop().unwrap_or(Value::NIL);
+    }
+
+    #[inline]
+    pub fn pop_two(&mut self) -> (Value, Value) {
+        let right = self
+            .state
+            .stack
+            .pop()
+            .expect("Stack underflow: missing right operand");
+        let left = self
+            .state
+            .stack
+            .pop()
+            .expect("Stack underflow: missing left operand");
+
+        (left, right)
+    }
+
+    #[allow(unused)]
+    pub fn push_constants(&mut self, constants: Vec<Value>) {
+        self.constants.extend(constants);
+    }
+
+    pub fn call_function(&mut self, f: &Box<TFunction>, mut args_count: u16) {
+        let stack_len = self.state.stack.len();
+        let stack_start = stack_len - args_count as usize;
+        if let Some(ref target) = f.target {
+            self.state.stack.push(target.as_ref().clone());
+            args_count += 1;
+        }
+
+        if let Some((library, method)) = f.handler {
+            if let Some(ref this) = f.this {
+                self.state.stack.push(*this.clone());
+                args_count += 1;
+            }
+            let stack_start = self.state.stack.len() - args_count as usize;
+            let mut args = self.state.stack.split_off(stack_start);
+            args.reverse();
+
+            if let Some(lib) = self.libraries.get(&library) {
+                if let Some(func) = lib.get_function(method) {
+                    let value = func(self, args);
+                    self.state.stack.push(value);
+                } else {
+                    panic!(
+                        "Unknown function `{}` on lib `{}`",
+                        self.lookup_intern(method),
+                        lib.get_name()
+                    )
+                }
+            } else {
+                panic!(
+                    "Library not found for handler key: {} (method: {})",
+                    library,
+                    self.lookup_intern(method)
+                );
+            }
+        } else {
+            let module = f.module.as_ref().unwrap();
+            self.instructions = module.borrow().instructions.clone();
+            self.globals = module.borrow().globals.clone();
+
+            self.state.call_stack.push(CallFrame {
+                scope_base: self.state.locals.len(),
+                return_addr: self.state.pos,
+                stack_len: self.state.stack.len(),
+                iter_base: self.state.iterators.len(),
+                args_count: args_count as usize,
+                upvalues: f.upvalues.clone(),
+                module: module.clone(),
+            });
+            self.state.pos = f.entry;
+        }
+    }
+
+    pub fn fast_call(&mut self, func: NativeFunction, args_count: u16) -> Value {
+        let stack_len = self.state.stack.len();
+        let stack_start = stack_len - args_count as usize;
+        let args = &mut self.state.stack[stack_start..];
+
+        // Stuff that needs `__tostring__` go in here ;-;
+        'requires_tostring: {
+            if args.iter().any(|x| {
+                if let Value::ClassObject(obj) = x
+                    && obj
+                        .base
+                        .borrow()
+                        .functions
+                        .borrow()
+                        .contains_key(&hash_u64!("__tostring__"))
+                {
+                    true
+                } else {
+                    false
+                }
+            }) {
+                let value = match func {
+                    NativeFunction::Print => {
+                        let args = args.into();
+                        IOLib::write(self, args)
+                    }
+                    NativeFunction::Println => {
+                        let args = args.into();
+                        IOLib::write_line(self, args)
+                    }
+
+                    _ => {
+                        break 'requires_tostring;
+                    }
+                };
+
+                self.state.stack.truncate(stack_len - args_count as usize);
+
+                return value;
+            }
+        }
+
+        let value = match func {
+            NativeFunction::Print => IOLib::write_fast(args),
+            NativeFunction::Println => IOLib::write_line_fast(args),
+            NativeFunction::Typeof => TypeLib::typeof_fast(args),
+            NativeFunction::Baseof => TypeLib::baseof_fast(args),
+            NativeFunction::Assert => TypeLib::assert_fast(args),
+
+            _ => panic!("Unknown fast_call function: {func:?}"),
+        };
+
+        self.state.stack.truncate(stack_len - args_count as usize);
+
+        value
+    }
+
+    pub fn handle_operator_overload(
+        &mut self,
+        handled: &mut bool,
+        a: &Value,
+        b: &Value,
+        function: u64,
+        reflected_function: u64,
+    ) {
+        if let Value::ClassObject(obj) = a {
+            if let Some(Value::Function(func)) =
+                obj.base.borrow().functions.borrow().get(&function).cloned()
+            {
+                *handled = true;
+                self.state.stack.push(b.clone());
+                self.state.stack.push(a.clone());
+
+                self.call_function(&func, 2);
+                self.run(false, true);
+            }
+        }
+
+        if !*handled && let Value::ClassObject(obj) = b {
+            if let Some(Value::Function(func)) = obj
+                .base
+                .borrow()
+                .functions
+                .borrow()
+                .get(&reflected_function)
+                .cloned()
+            {
+                *handled = true;
+                self.state.stack.push(a.clone());
+                self.state.stack.push(b.clone());
+
+                self.call_function(&func, 2);
+                self.run(false, true);
+            }
+        }
+    }
+
+    pub fn lookup_intern(&self, id: u64) -> Rc<str> {
+        if !self.expose_interns {
+            return rc_str!("<unknown>");
+        }
+        self.intern_table
+            .get(&id)
+            .unwrap_or(&rc_str!("<unknown>"))
+            .clone()
+    }
+}
+
 // BYTECODE
 const MAGIC: &[u8; 4] = b"MYVM";
 
@@ -635,7 +762,6 @@ impl VM {
 }
 
 // MULTITHREADING
-
 impl VM {
     pub fn spawn(&mut self, module: Rc<RefCell<Module>>) -> usize {
         self.parked.push(ExecState::new(module));
@@ -695,6 +821,17 @@ impl VM {
             }
             let current = &code[self.state.pos];
 
+            if debug {
+                println!("{BLACK}{} ...{RESET}", self.state.pos);
+            }
+
+            if (self.step_debug || !self.step_breakpoints.is_empty())
+                && !matches!(current, Inst::COMMENT(_))
+            {
+                let depth = (self.state.locals.len() as i32) - 1;
+                println!("{}", self.format_inst(self.state.pos, &current, depth));
+            }
+
             match current {
                 Inst::EXIT => return,
                 Inst::NOP => {}
@@ -712,7 +849,7 @@ impl VM {
                         {
                             self.state.stack.push(s.clone());
                             if let Value::Function(f) = f {
-                                self.call_function((**f).clone(), 1);
+                                self.call_function(&f, 1);
                             }
                         }
                     }
@@ -912,7 +1049,7 @@ impl VM {
                         if let Some(constructor) = &c.borrow().constructor {
                             if let Value::Function(f) = constructor.as_ref().clone() {
                                 self.state.stack.push(obj.clone());
-                                self.call_function(*f, args + 1);
+                                self.call_function(&f, args + 1);
                                 self.run(false, true);
                                 self.pop();
                             }
@@ -1492,8 +1629,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                     }
                 }
 
-                Inst::CALL(args) => {
-                    let arg_count = args;
+                Inst::CALL(arg_count, keep) => {
                     let func = self.pop();
 
                     if let Value::ClassObject(obj) = &func {
@@ -1505,14 +1641,13 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                             .get(&hash_u64!("__call__"))
                             .cloned();
 
-                        if let Some(Value::Function(f)) = method {
-                            let mut f = *f;
+                        if let Some(Value::Function(mut f)) = method {
                             f.target = None;
 
                             let is_script_fn = f.handler.is_none();
 
                             self.state.stack.push(func.clone());
-                            self.call_function(f, *arg_count + 1);
+                            self.call_function(&f, *arg_count + 1);
 
                             if is_script_fn {
                                 code = self.instructions.clone();
@@ -1525,10 +1660,10 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                                 obj.base.borrow().name
                             );
                         }
-                    } else if let Value::Function(f) = func {
+                    } else if let Value::Function(f) = &func {
                         let should_skip = f.handler.is_none();
 
-                        self.call_function(*f, *arg_count);
+                        self.call_function(f, *arg_count);
 
                         if should_skip {
                             code = self.instructions.clone();
@@ -1604,7 +1739,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                                         .get(&hash_u64!("__tostring__"))
                                 {
                                     self.state.stack.push(args[0].clone());
-                                    self.call_function(*func.clone(), 1);
+                                    self.call_function(&func, 1);
                                     self.run(false, true);
                                 } else {
                                     self.state.stack.push(Value::string(&args[0]));
@@ -1648,6 +1783,10 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                                 panic!("({}) Tried calling non-function: {func:?}", self.state.pos)
                             }
                         }
+                    }
+
+                    if *keep {
+                        self.state.stack.push(func);
                     }
                 }
                 Inst::FAST_CALL(func, args) => {
@@ -1938,6 +2077,34 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                     "Unimplemented instruction ({}): {current:?}",
                     self.state.pos
                 ),
+            }
+
+            if self.step_debug || self.step_breakpoints.contains(&self.state.pos) {
+                // Note: if you want to inspect AFTER execution, pause right here
+                // (after the match) instead of before.
+                let preview_start = self.state.stack.len().saturating_sub(5);
+                println!(
+                    "{BLACK}    └stack[{}..{}]: {:?}{RESET}",
+                    preview_start,
+                    self.state.stack.len(),
+                    &self.state.stack[preview_start..]
+                );
+                print!("{BLACK}[enter/c/b/q] > {RESET}");
+                let _ = std::io::stdout().flush();
+
+                let mut line = String::new();
+                let _ = std::io::stdin().lock().read_line(&mut line);
+                match line.trim() {
+                    "c" | "cont" => self.step_debug = false,
+                    "q" | "quit" => return,
+                    cmd if cmd.starts_with("b ") => {
+                        if let Ok(bp) = cmd[2..].trim().parse::<usize>() {
+                            self.step_breakpoints.push(bp);
+                            self.step_debug = false;
+                        }
+                    }
+                    _ => self.step_debug = true,
+                }
             }
 
             self.advance();

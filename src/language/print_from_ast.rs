@@ -1,6 +1,5 @@
-use std::rc::Rc;
-
 use crate::language::{ast::AST, nodes::Node, token::TokenKind};
+use std::rc::Rc;
 
 const WIDTH: usize = 60;
 const ARROW_MAX: usize = 50;
@@ -135,7 +134,7 @@ impl AST {
     fn chain(node: &Node, indent: usize) -> (String, Vec<String>) {
         match node {
             Node::ExprStmt(n) => Self::chain(n, indent),
-            Node::FunctionCall { target, args } => {
+            Node::FunctionCall { target, args, .. } => {
                 let (mut root, mut segs) = Self::chain(target, indent);
                 let call = Self::call_args(args, indent);
                 if let Some(l) = segs.last_mut() {
@@ -348,6 +347,7 @@ impl AST {
                 }
                 s
             }
+			Node::Nop => "".into(),
 
             // Expressions vs Statements
             Node::ExprStmt(node) => Self::print_at(node, indent),
@@ -850,6 +850,28 @@ impl AST {
                     .collect::<Vec<_>>()
                     .join(", ");
                 format!("import {items}")
+            }
+            Node::Extern { file, functions } => {
+                if functions.is_empty() {
+                    return format!("extern \"{}\" {{}}", Self::escape(file));
+                }
+                let items: Vec<String> = functions
+                    .iter()
+                    .map(|func| {
+                        format!(
+                            "{}{}{}",
+                            Self::pad(indent + 1),
+                            func.name,
+                            func.build_signature()
+                        )
+                    })
+                    .collect();
+                format!(
+                    "extern \"{}\" {{\n{}\n{}}}",
+                    Self::escape(file),
+                    items.join("\n"),
+                    Self::pad(indent)
+                )
             }
         }
     }

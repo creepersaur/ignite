@@ -4,14 +4,11 @@ use core::panic;
 use std::{collections::HashMap, thread::current};
 
 use crate::{
-    boxed,
-    language::{
+    boxed, ffi::signature_parser::{ExternFn, ExternType}, language::{
         lexer::Lexer,
         nodes::Node,
         token::{Token, TokenKind},
-    },
-    rc,
-    virtual_machine::libs::types::type_lib::TypeValue,
+    }, rc, virtual_machine::libs::types::type_lib::TypeValue,
 };
 
 type TokenResult = Result<Token, String>;
@@ -113,7 +110,7 @@ impl Parser {
         }
     }
 
-	fn expect_and_consume_multiple(&mut self, kinds: &[TokenKind]) -> Result<Token, String> {
+    fn expect_and_consume_multiple(&mut self, kinds: &[TokenKind]) -> Result<Token, String> {
         self.skip_new_lines();
 
         if let Ok(next) = self.current() {
@@ -128,7 +125,7 @@ impl Parser {
         } else {
             Err(format!("Expected `{kinds:?}`, got [EOF]."))
         }
-	}
+    }
 
     fn expect_and_consume_without_skipping(&mut self, kind: TokenKind) -> Result<Token, String> {
         self.skip_new_lines();
@@ -217,6 +214,7 @@ impl Parser {
             TokenKind::USING => self.parse_using(),
             TokenKind::EXPORT => self.parse_export(),
             TokenKind::IMPORT => self.parse_import(),
+			TokenKind::EXTERN => self.parse_extern(),
 
             TokenKind::FN => self.parse_function_def(false, false),
             TokenKind::CLASS => self.parse_class_def(),
@@ -1004,6 +1002,7 @@ impl Parser {
         Ok(Node::FunctionCall {
             target: boxed!(expr),
             args,
+			keep: false,
         })
     }
 
@@ -2019,5 +2018,91 @@ impl Parser {
         });
 
         Ok(Node::Namespace { name, items })
+    }
+
+    fn parse_extern(&mut self) -> NodeResult {
+        self.advance()?;
+
+        let file = if let TokenKind::StringLiteral(file_name) = self.advance()?.kind {
+            file_name
+        } else {
+            return Err("Expected file path as string after `extern`.".into());
+        };
+
+        let mut functions = vec![];
+
+        self.parse_surrounded(TokenKind::LBRACE, TokenKind::RBRACE, None, |this| {
+			functions.push(this.parse_extern_fn()?);
+            Ok(())
+        });
+
+        Ok(Node::Extern { file, functions })
+    }
+
+    fn parse_extern_fn(&mut self) -> Result<ExternFn, String> {
+        self.expect_and_consume(TokenKind::FN)?;
+        let name = self
+            .expect_and_consume(TokenKind::Identifier)?
+            .get_text(&self.source);
+
+        let mut params = vec![];
+        self.parse_surrounded(
+            TokenKind::LPAREN,
+            TokenKind::RPAREN,
+            Some(TokenKind::COMMA),
+            |this| {
+                params.push(this.parse_extern_type()?);
+                Ok(())
+            },
+        )?;
+
+        let return_type = if self.check_current(TokenKind::ARROW)? {
+            self.advance()?;
+            Some(self.parse_extern_type()?)
+        } else {
+            None
+        };
+
+        Ok(ExternFn {
+            name,
+            params,
+            return_type,
+        })
+    }
+
+    fn parse_extern_type(&mut self) -> Result<ExternType, String> {
+        self.skip_new_lines();
+        let tok = self.current()?;
+
+        match tok.kind {
+            TokenKind::STRUCT => {
+                self.advance()?; // consume STRUCT
+                let mut fields = vec![];
+                self.parse_surrounded(
+                    TokenKind::LBRACE,
+                    TokenKind::RBRACE,
+                    Some(TokenKind::COMMA),
+                    |this| {
+                        let field_ty = this.parse_extern_type()?;
+                        let field_name = this
+                            .expect_and_consume(TokenKind::Identifier)?
+                            .get_text(&this.source);
+                        fields.push((field_ty, field_name));
+                        Ok(())
+                    },
+                )?;
+                Ok(ExternType::Struct(fields))
+            }
+            TokenKind::STAR => {
+                self.advance()?;
+                let inner = self.parse_extern_type()?;
+                Ok(ExternType::Pointer(Box::new(inner)))
+            }
+            TokenKind::Identifier => {
+                self.advance()?;
+                Ok(ExternType::Named(tok.get_text(&self.source)))
+            }
+            other => Err(format!("Expected extern type, got {:?}", other)),
+        }
     }
 }

@@ -174,7 +174,7 @@ impl AST {
                     Self::prune_node(v);
                 }
             }
-            Node::FunctionCall { target, args } => {
+            Node::FunctionCall { target, args, .. } => {
                 Self::prune_node(target);
 
                 for val in args {
@@ -597,9 +597,10 @@ impl AST {
                 is_const,
                 block: boxed!(Self::fold_constants(*block)),
             },
-            Node::FunctionCall { target, args } => Node::FunctionCall {
+            Node::FunctionCall { target, args, keep } => Node::FunctionCall {
                 target: boxed!(Self::fold_constants(*target)),
                 args: args.into_iter().map(Self::fold_constants).collect(),
+				keep,
             },
 
             Node::ReturnStatement(val) => {

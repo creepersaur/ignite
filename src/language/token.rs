@@ -71,6 +71,9 @@ pub enum TokenKind {
 	EXPORT,
 	FROM,
 
+	// FFI
+	EXTERN,
+
     // Punctuation
     LPAREN, // Parenthesis ()
     RPAREN,

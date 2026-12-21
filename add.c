@@ -10,3 +10,4 @@ struct Vec2 {
 };
 EXPORT struct Vec2 one() { return (struct Vec2){1, 2}; }
 EXPORT int get_x(struct Vec2 v) { return v.x; }
+EXPORT int add(int x, int y) { return x + y; }

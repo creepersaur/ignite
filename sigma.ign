@@ -1,10 +1,6 @@
-using Std::FFI
+extern "add.dll" {
+	fn add(int, int) -> int
+	fn one() -> struct { int x, int y }
+}
 
-let one = FFI::load("add.dll", "one", "() -> struct {int x, int y}")
-let v = one()
-
-println(v)
-println(v.y)
-
-let get_x = FFI::load("add.dll", "get_x", "(struct {int x, int y}) -> int")
-println(get_x(v))
+println(add(5, 10), one())

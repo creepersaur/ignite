@@ -1,6 +1,7 @@
 use crate::{
     boxed,
     compiler::native_functions::NativeFunction,
+    ffi::signature_parser::ExternFn,
     hash_u64,
     language::{lexer::Lexer, nodes::Node, parser::Parser, token::TokenKind},
     patch, patch_execute, rc, rc_str,
@@ -251,9 +252,16 @@ impl Compiler {
         }
     }
 
+	#[allow(unused)]
+    fn dup_n(&mut self, n: usize) {
+        self.instructions.push(Inst::DUP_N(n as u16))
+    }
+
     pub fn compile_node(&mut self, node: &Node) {
         match node {
-			Node::Commented { .. } => {}
+            Node::Commented { .. } => {}
+            Node::Nop => {}
+
             Node::NIL => self.instructions.push(Inst::PUSH(boxed!(Value::NIL))),
             Node::Type(t) => self.instructions.push(Inst::PUSH(boxed!(Value::Type(*t)))),
             Node::Variable(x) => self.emit_load_local(x.as_str()),
@@ -353,7 +361,9 @@ impl Compiler {
                 block,
                 name.is_none(),
             ),
-            Node::FunctionCall { target, args } => self.compile_function_call(target, args),
+            Node::FunctionCall { target, args, keep } => {
+                self.compile_function_call(target, args, keep)
+            }
 
             Node::IfStatement {
                 condition,
@@ -425,7 +435,9 @@ impl Compiler {
             Node::Exported(node) => self.compile_export(node),
             Node::ImportStatement { files, pop_module } => self.compile_import(files, *pop_module),
 
-            _ => panic!("Unknown node: `{node:?}`"),
+            Node::Extern { file, functions } => self.compile_extern(file, functions),
+
+            _ => panic!("Cannot compile unknown node: `{node:?}`"),
         }
     }
 }
@@ -969,7 +981,7 @@ impl Compiler {
         self.emit_get_prop(member, is_static);
     }
 
-    pub fn compile_function_call(&mut self, target: &Box<Node>, args: &Vec<Node>) {
+    pub fn compile_function_call(&mut self, target: &Box<Node>, args: &Vec<Node>, keep: &bool) {
         for i in args.iter().rev() {
             self.compile_node(i);
         }
@@ -990,7 +1002,7 @@ impl Compiler {
                 .push(Inst::FAST_CALL(f, args.len() as u16))
         } else {
             self.compile_node(&**target);
-            self.instructions.push(Inst::CALL(args.len() as u16));
+            self.instructions.push(Inst::CALL(args.len() as u16, *keep));
         }
     }
 
@@ -1373,61 +1385,61 @@ impl Compiler {
         let _ = patch!(self.instructions, "continue");
     }
 
-	pub fn compile_match(&mut self, expr: &Box<Node>, branches: &Vec<(Node, Node)>) {
-    self.push_scope();
-    self.compile_node(expr);
+    pub fn compile_match(&mut self, expr: &Box<Node>, branches: &Vec<(Node, Node)>) {
+        self.push_scope();
+        self.compile_node(expr);
 
-    let mut end_jumps = Vec::with_capacity(branches.len());
+        let mut end_jumps = Vec::with_capacity(branches.len());
 
-    for (idx, (condition, value)) in branches.iter().enumerate() {
-        let is_last = idx + 1 == branches.len();
+        for (idx, (condition, value)) in branches.iter().enumerate() {
+            let is_last = idx + 1 == branches.len();
 
-        if let Node::Variable(var) = condition {
-            if var.as_str() == "_" {
-                self.instructions.push(Inst::POP);
+            if let Node::Variable(var) = condition {
+                if var.as_str() == "_" {
+                    self.instructions.push(Inst::POP);
+                } else {
+                    self.emit_store_local(&var, false);
+                }
+                self.compile_node(value);
+                if !is_last {
+                    end_jumps.push(patch!(self.instructions));
+                }
             } else {
-                self.emit_store_local(&var, false);
-            }
-            self.compile_node(value);
-            if !is_last {
+                if !is_last {
+                    self.instructions.push(Inst::DUP);
+                }
+                self.compile_node(condition);
+                self.instructions.push(Inst::MATCH);
+
+                let jump_if_false = patch!(self.instructions);
+
+                if !is_last {
+                    // If there's only 1 scrutinee on the stack, just POP it;
+                    // if there are 2 (carried scrutinee + match result), SWAP then POP.
+                    self.instructions.push(Inst::POP);
+                }
+
+                self.compile_node(value);
                 end_jumps.push(patch!(self.instructions));
+
+                patch_execute!(
+                    self.instructions,
+                    jump_if_false,
+                    Inst::JUMP_IF_FALSE(self.instructions.len() as u32)
+                );
             }
-        } else {
-            if !is_last {
-                self.instructions.push(Inst::DUP);
-            }
-            self.compile_node(condition);
-            self.instructions.push(Inst::MATCH);
-
-            let jump_if_false = patch!(self.instructions);
-
-            if !is_last {
-                // If there's only 1 scrutinee on the stack, just POP it;
-                // if there are 2 (carried scrutinee + match result), SWAP then POP.
-                self.instructions.push(Inst::POP);
-            }
-
-            self.compile_node(value);
-            end_jumps.push(patch!(self.instructions));
-
-            patch_execute!(
-                self.instructions,
-                jump_if_false,
-                Inst::JUMP_IF_FALSE(self.instructions.len() as u32)
-            );
         }
+
+        self.instructions.push(Inst::POP);
+        self.instructions.push(Inst::PUSH(boxed!(Value::NIL)));
+
+        let match_end = self.instructions.len() as u32;
+        for jump in end_jumps {
+            patch_execute!(self.instructions, jump, Inst::JUMP(match_end));
+        }
+
+        self.pop_scope();
     }
-
-    self.instructions.push(Inst::POP);
-    self.instructions.push(Inst::PUSH(boxed!(Value::NIL)));
-
-    let match_end = self.instructions.len() as u32;
-    for jump in end_jumps {
-        patch_execute!(self.instructions, jump, Inst::JUMP(match_end));
-    }
-
-    self.pop_scope();
-}
 
     pub fn compile_using(
         &mut self,
@@ -1765,6 +1777,34 @@ impl Compiler {
 
         if !is_lambda {
             self.emit_store_local(name, false);
+        }
+    }
+
+    fn compile_extern(&mut self, file: &str, functions: &[ExternFn]) {
+        if functions.is_empty() {
+            return;
+        }
+
+        let loader_name = format!("__extern_loader_{}", self.instructions.len());
+        self.emit_load_local("Std");
+        self.emit_get_prop(&Node::Symbol("FFI".to_string()), true);
+        self.emit_get_prop(&Node::Symbol("load".to_string()), true);
+        self.emit_store_local(&loader_name, true);
+        self.instructions.push(Inst::TRY_POP);
+
+        for func in functions {
+            let sig = func.build_signature();
+
+            self.emit_load_const(Value::string(&sig));
+            self.emit_load_const(Value::string(&func.name));
+            self.emit_load_const(Value::string(file));
+
+            self.emit_load_local(&loader_name);
+
+            self.instructions.push(Inst::CALL(3, false));
+
+            self.emit_store_local(&func.name, false);
+            self.instructions.push(Inst::TRY_POP);
         }
     }
 }

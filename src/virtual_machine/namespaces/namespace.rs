@@ -1,16 +1,20 @@
 use crate::virtual_machine::{traits::member_accessible::IMemberAccessible, value::Value, vm::VM};
 use bincode::{Decode, Encode};
 use std::{
-    collections::HashMap,
-    hash::{Hash, Hasher},
-    rc::Rc,
+    collections::HashMap, fmt::Debug, hash::{Hash, Hasher}, rc::Rc,
 };
 
-#[derive(Debug, Clone, Encode, Decode)]
+#[derive(Clone, Encode, Decode)]
 pub struct TNamespace {
     pub name: Rc<str>,
     pub locked: bool,
     pub env: HashMap<u64, (Value, bool)>,
+}
+
+impl Debug for TNamespace {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.write_str(&self.name)
+	}
 }
 
 impl TNamespace {

@@ -1,6 +1,9 @@
 use std::rc::Rc;
 
-use crate::{language::token::TokenKind, virtual_machine::libs::types::type_lib::TypeValue};
+use crate::{
+    ffi::signature_parser::ExternFn, language::token::TokenKind,
+    virtual_machine::libs::types::type_lib::TypeValue,
+};
 
 #[allow(unused)]
 #[derive(Debug, Clone)]
@@ -10,6 +13,7 @@ pub enum Node {
         node: Box<Node>,
         trailing: Option<String>,
     },
+    Nop,
 
     // Expressions vs Statements
     ExprStmt(Box<Node>),
@@ -110,6 +114,7 @@ pub enum Node {
     FunctionCall {
         target: Box<Node>,
         args: Vec<Node>,
+		keep: bool,
     },
 
     ReturnStatement(Option<Box<Node>>),
@@ -196,6 +201,10 @@ pub enum Node {
     ImportStatement {
         files: Vec<(String, Option<String>)>,
         pop_module: bool,
+    },
+    Extern {
+        file: String,
+        functions: Vec<ExternFn>, // name, signature
     },
 }
 
