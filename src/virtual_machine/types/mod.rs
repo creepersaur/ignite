@@ -6,3 +6,4 @@ pub mod list;
 pub mod string;
 pub mod r#struct;
 pub mod structdef;
+pub mod pointer;

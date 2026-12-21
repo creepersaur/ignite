@@ -1,13 +1,3 @@
-use libffi::{middle::{Arg, Cif, CodePtr, arg}, raw};
-use libloading::Library;
-use std::{
-    alloc::{Layout, alloc, dealloc}, cell::RefCell, mem::MaybeUninit, ptr::null_mut,
-};
-use std::{
-    ffi::{c_char, c_void},
-    rc::Rc,
-};
-
 use crate::{
     ffi::{
         ctype::{CArg, CType, to_carg},
@@ -17,6 +7,21 @@ use crate::{
         types::{string::TString, r#struct::TStruct, structdef::TStructDef},
         value::Value,
     },
+};
+use libffi::{
+    middle::{Arg, Cif, CodePtr, arg},
+    raw,
+};
+use libloading::Library;
+use std::{
+    alloc::{Layout, alloc, dealloc},
+    cell::RefCell,
+    mem::MaybeUninit,
+    ptr::null_mut,
+};
+use std::{
+    ffi::{c_char, c_void},
+    rc::Rc,
 };
 
 pub struct ForeignFn {
@@ -30,10 +35,10 @@ pub struct ForeignFn {
 impl ForeignFn {
     pub fn new(lib: Rc<Library>, name: &str, args: Vec<CType>, ret: CType) -> Self {
         let ptr: *const c_void = unsafe {
-            let sym: libloading::Symbol<*const c_void> = lib
+            let sym: libloading::Symbol<unsafe extern "C" fn()> = lib
                 .get(format!("{name}\0").as_bytes())
                 .unwrap_or_else(|_| panic!("symbol `{name}` not found"));
-            *sym
+            *sym as *const c_void
         };
         let cif = Cif::new(
             args.iter().map(|t| t.clone().ffi_type()),
@@ -77,6 +82,7 @@ impl ForeignFn {
                         CArg::Bool(x) => (x as *mut u8).cast(),
                         CArg::Str(_, p) => (p as *mut *const c_char).cast(),
                         CArg::Struct(buf) => buf.as_mut_ptr().cast(),
+                        CArg::Pointer(p) => (p as *mut *mut c_void).cast(),
                     })
                     .collect();
 
@@ -175,6 +181,7 @@ impl ForeignFn {
                         CArg::Bool(x) => arg(x),
                         CArg::Str(_, p) => arg(p),
                         CArg::Struct(_) => unreachable!(),
+                        CArg::Pointer(p) => arg(p),
                     })
                     .collect();
 
@@ -198,6 +205,14 @@ impl ForeignFn {
                         } else {
                             let s = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
                             Value::String(TString::new(s))
+                        }
+                    }
+                    CType::Pointer => {
+                        let p = self.cif.call::<*const c_void>(code, &ffi_args);
+                        if p.is_null() {
+                            Value::NIL
+                        } else {
+                            Value::Pointer(rc!(p.into()))
                         }
                     }
                     CType::Struct(_) => unreachable!(),

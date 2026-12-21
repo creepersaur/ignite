@@ -1,5 +1,5 @@
 use std::{
-    ffi::{CString, c_char},
+    ffi::{CString, c_char, c_void},
     rc::Rc,
 };
 
@@ -20,6 +20,7 @@ pub enum CType {
     Bool,
     Str,
     Struct(Vec<(Rc<str>, CType)>),
+    Pointer,
 }
 impl CType {
     pub fn ffi_type(&self) -> Type {
@@ -36,6 +37,7 @@ impl CType {
             CType::Struct(fields) => {
                 Type::structure(fields.iter().map(|x| x.1.ffi_type()).collect::<Vec<_>>())
             }
+            CType::Pointer => Type::pointer(),
         }
     }
 
@@ -52,7 +54,9 @@ impl CType {
             "bool" => CType::Bool,
             "str" | "string" => CType::Str,
             other => {
-                if let Some(fields) = other.strip_prefix("struct") {
+                if other.starts_with('*') {
+                    return CType::Pointer;
+                } else if let Some(fields) = other.strip_prefix("struct") {
                     let fields_str = fields
                         .trim()
                         .strip_circumfix("{", "}")
@@ -89,6 +93,7 @@ pub enum CArg {
     F64(f64),
     Bool(u8),
     Str(#[allow(unused)] CString, *const c_char),
+    Pointer(*mut c_void),
     Struct(Vec<u8>),
 }
 
@@ -136,6 +141,9 @@ pub fn to_carg(v: &Value, t: CType) -> CArg {
         (CType::Struct(fields), Value::Struct(s)) => {
             let borrowed = s.values.borrow();
             CArg::Struct(encode_struct_fields(&borrowed, &fields))
+        }
+        (CType::Pointer, Value::Pointer(p)) => {
+            CArg::Pointer(p.ptr)
         }
 
         _ => panic!("cannot pass {} as that C type", v.get_type()),

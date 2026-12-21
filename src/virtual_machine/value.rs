@@ -1,11 +1,3 @@
-use bincode::{Decode, Encode};
-use std::{
-    cell::RefCell,
-    fmt::Debug,
-    hash::{DefaultHasher, Hash, Hasher},
-    rc::Rc,
-};
-
 use crate::virtual_machine::{
     libs::types::type_lib::TypeValue,
     modules::Module,
@@ -17,11 +9,19 @@ use crate::virtual_machine::{
         enums::{r#enum::TEnum, enum_variant::TEnumVariant},
         function::TFunction,
         list::TList,
+        pointer::CPointer,
         string::TString,
         r#struct::TStruct,
         structdef::TStructDef,
     },
     vm::VM,
+};
+use bincode::{Decode, Encode};
+use std::{
+    cell::RefCell,
+    fmt::Debug,
+    hash::{DefaultHasher, Hash, Hasher},
+    rc::Rc,
 };
 
 #[allow(unused)]
@@ -34,6 +34,7 @@ pub enum Value {
     Bool(bool),
     Char(char),
     String(TString),
+    Pointer(Rc<CPointer>),
 
     Function(Box<TFunction>),
 
@@ -89,6 +90,7 @@ impl Value {
             Value::Bool(_) => "bool",
             Value::Char(_) => "char",
             Value::String(_) => "string",
+            Value::Pointer(_) => "pointer",
             Value::Function(_) => "function",
             Value::Range { .. } => "range",
 
@@ -115,6 +117,7 @@ impl Value {
         match self {
             Self::NIL => "nil".to_string(),
             Self::Type(x) => format!("{x:?}"),
+            Self::Pointer(x) => x.to_string(),
             Self::Number(x) => x.to_string(),
             Self::Bool(x) => x.to_string(),
             Self::Char(x) => {
@@ -280,7 +283,7 @@ impl Value {
 
     pub fn as_str<'a>(&'a self, buf: &'a mut [u8]) -> &'a str {
         match self {
-			Value::NIL => "nil",
+            Value::NIL => "nil",
             Value::String(x) => &x.0,
             Value::Char(c) => c.encode_utf8(buf),
             Value::Number(n) => {
@@ -459,6 +462,7 @@ impl Hash for Value {
         match self {
             Self::NIL => (),
             Self::Type(x) => x.hash(state),
+            Self::Pointer(x) => x.hash(state),
             Self::Number(n) => {
                 // We convert to bits to provide a consistent hash.
                 n.to_bits().hash(state);
