@@ -1,8 +1,1 @@
-extern "add.dll" {
-	const fn add(int, int) -> int
-	fn one() -> struct { int x, int y }
-}
-
-add = 10
-
-println(add)
+import "opengl"

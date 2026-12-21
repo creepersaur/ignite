@@ -65,6 +65,7 @@ pub enum TokenKind {
     ENUM,
     // INTERFACE,
     STRUCT,
+	TYPE,
 
 	// Modules
 	IMPORT,

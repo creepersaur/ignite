@@ -6,6 +6,7 @@ use std::{collections::HashMap, thread::current};
 use crate::{
     boxed,
     ffi::signature_parser::{ExternFn, ExternType},
+    hashmap,
     language::{
         lexer::Lexer,
         nodes::Node,
@@ -2035,16 +2036,39 @@ impl Parser {
         };
 
         let mut functions = vec![];
+        let mut type_aliases = hashmap!();
 
         self.parse_surrounded(TokenKind::LBRACE, TokenKind::RBRACE, None, |this| {
-            functions.push(this.parse_extern_fn()?);
+            match this.current() {
+                Ok(Token { kind, .. }) => match kind {
+                    TokenKind::CONST => functions.push(this.parse_extern_fn(&type_aliases)?),
+                    TokenKind::FN => functions.push(this.parse_extern_fn(&type_aliases)?),
+                    TokenKind::TYPE => {
+                        this.advance()?;
+                        type_aliases.insert(
+                            this.expect_and_consume(TokenKind::Identifier)?
+                                .get_text(&this.source),
+                            {
+                                this.expect_and_consume(TokenKind::EQUAL)?;
+                                this.parse_extern_type(&type_aliases)?
+                            },
+                        );
+                    }
+
+                    _ => return Err("Unknown syntax inside `extern` block".into()),
+                },
+                _ => return Err("Unexpected [EOF] in `extern` block.".into()),
+            }
             Ok(())
         });
 
         Ok(Node::Extern { file, functions })
     }
 
-    fn parse_extern_fn(&mut self) -> Result<ExternFn, String> {
+    fn parse_extern_fn(
+        &mut self,
+        aliases: &HashMap<String, ExternType>,
+    ) -> Result<ExternFn, String> {
         let is_const = if let Ok(x) = self.current()
             && x.kind == TokenKind::CONST
         {
@@ -2066,14 +2090,14 @@ impl Parser {
             TokenKind::RPAREN,
             Some(TokenKind::COMMA),
             |this| {
-                params.push(this.parse_extern_type()?);
+                params.push(this.parse_extern_type(aliases)?);
                 Ok(())
             },
         )?;
 
         let return_type = if self.check_current(TokenKind::ARROW)? {
             self.advance()?;
-            Some(self.parse_extern_type()?)
+            Some(self.parse_extern_type(aliases)?)
         } else {
             None
         };
@@ -2086,7 +2110,10 @@ impl Parser {
         })
     }
 
-    fn parse_extern_type(&mut self) -> Result<ExternType, String> {
+    fn parse_extern_type(
+        &mut self,
+        aliases: &HashMap<String, ExternType>,
+    ) -> Result<ExternType, String> {
         self.skip_new_lines();
         let tok = self.current()?;
 
@@ -2099,7 +2126,7 @@ impl Parser {
                     TokenKind::RBRACE,
                     Some(TokenKind::COMMA),
                     |this| {
-                        let field_ty = this.parse_extern_type()?;
+                        let field_ty = this.parse_extern_type(aliases)?;
                         let field_name = this
                             .expect_and_consume(TokenKind::Identifier)?
                             .get_text(&this.source);
@@ -2111,12 +2138,23 @@ impl Parser {
             }
             TokenKind::STAR => {
                 self.advance()?;
-                let inner = self.parse_extern_type()?;
+                let inner = self.parse_extern_type(aliases)?;
                 Ok(ExternType::Pointer(Box::new(inner)))
             }
             TokenKind::Identifier => {
                 self.advance()?;
                 Ok(ExternType::Named(tok.get_text(&self.source)))
+            }
+            TokenKind::AT => {
+                self.advance()?;
+                Ok(aliases
+                    .get(
+                        &self
+                            .expect_and_consume(TokenKind::Identifier)?
+                            .get_text(&self.source),
+                    )
+                    .expect("Unknown type alias")
+                    .clone())
             }
             other => Err(format!("Expected extern type, got {:?}", other)),
         }

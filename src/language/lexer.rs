@@ -217,6 +217,7 @@ impl Lexer {
             "export" => EXPORT,
             "from" => FROM,
 			"extern" => EXTERN,
+			"type" => TYPE,
 
             // Punctuation
             "(" => LPAREN, // Parenthesis ()
