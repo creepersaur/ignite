@@ -1,6 +1,8 @@
 extern "add.dll" {
-	fn add(int, int) -> int
+	const fn add(int, int) -> int
 	fn one() -> struct { int x, int y }
 }
 
-println(add(5, 10), one())
+add = 10
+
+println(add)

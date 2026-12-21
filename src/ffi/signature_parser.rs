@@ -38,6 +38,7 @@ pub struct ExternFn {
     pub name: String,
     pub params: Vec<ExternType>,
     pub return_type: Option<ExternType>,
+	pub is_const: bool,
 }
 
 impl ExternFn {

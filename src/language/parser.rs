@@ -4,11 +4,15 @@ use core::panic;
 use std::{collections::HashMap, thread::current};
 
 use crate::{
-    boxed, ffi::signature_parser::{ExternFn, ExternType}, language::{
+    boxed,
+    ffi::signature_parser::{ExternFn, ExternType},
+    language::{
         lexer::Lexer,
         nodes::Node,
         token::{Token, TokenKind},
-    }, rc, virtual_machine::libs::types::type_lib::TypeValue,
+    },
+    rc,
+    virtual_machine::libs::types::type_lib::TypeValue,
 };
 
 type TokenResult = Result<Token, String>;
@@ -214,7 +218,7 @@ impl Parser {
             TokenKind::USING => self.parse_using(),
             TokenKind::EXPORT => self.parse_export(),
             TokenKind::IMPORT => self.parse_import(),
-			TokenKind::EXTERN => self.parse_extern(),
+            TokenKind::EXTERN => self.parse_extern(),
 
             TokenKind::FN => self.parse_function_def(false, false),
             TokenKind::CLASS => self.parse_class_def(),
@@ -1002,7 +1006,7 @@ impl Parser {
         Ok(Node::FunctionCall {
             target: boxed!(expr),
             args,
-			keep: false,
+            keep: false,
         })
     }
 
@@ -2004,6 +2008,7 @@ impl Parser {
                     TokenKind::STRUCT => this.parse_struct_def(),
                     TokenKind::CLASS => this.parse_class_def(),
                     TokenKind::NAMESPACE => this.parse_namespace(),
+                    TokenKind::EXTERN => this.parse_extern(),
 
                     _ => {
                         return Err(format!(
@@ -2032,7 +2037,7 @@ impl Parser {
         let mut functions = vec![];
 
         self.parse_surrounded(TokenKind::LBRACE, TokenKind::RBRACE, None, |this| {
-			functions.push(this.parse_extern_fn()?);
+            functions.push(this.parse_extern_fn()?);
             Ok(())
         });
 
@@ -2040,7 +2045,17 @@ impl Parser {
     }
 
     fn parse_extern_fn(&mut self) -> Result<ExternFn, String> {
+        let is_const = if let Ok(x) = self.current()
+            && x.kind == TokenKind::CONST
+        {
+            self.advance()?;
+            true
+        } else {
+            false
+        };
+
         self.expect_and_consume(TokenKind::FN)?;
+
         let name = self
             .expect_and_consume(TokenKind::Identifier)?
             .get_text(&self.source);
@@ -2067,6 +2082,7 @@ impl Parser {
             name,
             params,
             return_type,
+            is_const,
         })
     }
 

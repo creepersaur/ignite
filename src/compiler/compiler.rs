@@ -252,7 +252,7 @@ impl Compiler {
         }
     }
 
-	#[allow(unused)]
+    #[allow(unused)]
     fn dup_n(&mut self, n: usize) {
         self.instructions.push(Inst::DUP_N(n as u16))
     }
@@ -435,7 +435,7 @@ impl Compiler {
             Node::Exported(node) => self.compile_export(node),
             Node::ImportStatement { files, pop_module } => self.compile_import(files, *pop_module),
 
-            Node::Extern { file, functions } => self.compile_extern(file, functions),
+            Node::Extern { file, functions } => self.compile_extern(file, functions, false),
 
             _ => panic!("Cannot compile unknown node: `{node:?}`"),
         }
@@ -1764,6 +1764,13 @@ impl Compiler {
                     self.emit_store_local(name, false);
                 }
 
+                Node::Extern { file, functions } => {
+                    for f in functions {
+                        fields.push((hash_u64!(&f.name), false));
+                    }
+                    self.compile_extern(file, functions, true);
+                }
+
                 other => panic!("Cannot compile namespace item {other:?}"),
             }
         }
@@ -1780,7 +1787,7 @@ impl Compiler {
         }
     }
 
-    fn compile_extern(&mut self, file: &str, functions: &[ExternFn]) {
+    fn compile_extern(&mut self, file: &str, functions: &[ExternFn], is_namespace_item: bool) {
         if functions.is_empty() {
             return;
         }
@@ -1798,13 +1805,17 @@ impl Compiler {
             self.emit_load_const(Value::string(&sig));
             self.emit_load_const(Value::string(&func.name));
             self.emit_load_const(Value::string(file));
-
             self.emit_load_local(&loader_name);
 
             self.instructions.push(Inst::CALL(3, false));
 
-            self.emit_store_local(&func.name, false);
-            self.instructions.push(Inst::TRY_POP);
+            if is_namespace_item {
+                self.instructions.push(Inst::DUP);
+            }
+            self.emit_store_local(&func.name, func.is_const);
+            if !is_namespace_item {
+                self.instructions.push(Inst::TRY_POP);
+            }
         }
     }
 }
