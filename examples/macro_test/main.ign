@@ -1,0 +1,11 @@
+extern "macro_test.dll" {
+	fn move_mouse(i32, i32, f32) -> void
+	fn click() -> void
+	fn write(string) -> void
+}
+
+move_mouse(0, -300, 1)
+click()
+
+write("Hello World")
+Hello World
