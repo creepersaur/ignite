@@ -1,14 +1,14 @@
-extern "ignite_test.dll" {
-    fn start_engine(fn() -> void) -> void
-    fn clear_bg(f32, f32, f32, f32) -> void
-    fn draw_rect(f32, f32, f32, f32, f32, f32, f32, f32) -> void
-}
+import Flake from "flake"
 
-fn update() -> void {
-    clear_bg(0.1, 0.1, 0.1, 1.0)
-    // Draw a 50x50 red rectangle at (0, 0)
-    draw_rect(0.0, 0.0, 50.0, 50.0, 1.0, 0.0, 0.0, 1.0)
-}
+Flake::start_window()
 
-// Blocks and calls `update()` every frame
-start_engine(update)
+while Flake::window_open() {
+    Flake::clear_bg(0.1, 0.1, 0.1, 1.0)
+
+    let mx, my = Flake::mouse_x(), Flake::mouse_y()
+
+    Flake::is_mouse_button_down(0) &&
+		Flake::draw_circle(mx, my, 25.0, 0.0, 1.0, 0.0, 1.0)
+
+    Flake::end_frame()
+}

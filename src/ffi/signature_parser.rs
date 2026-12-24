@@ -36,6 +36,7 @@ impl ToString for ExternType {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExternFn {
     pub name: String,
+    pub alias: Option<String>,
     pub params: Vec<ExternType>,
     pub return_type: Option<ExternType>,
 	pub is_const: bool,

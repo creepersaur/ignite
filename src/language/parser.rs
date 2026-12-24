@@ -1,8 +1,5 @@
 #![allow(unused)]
 
-use core::panic;
-use std::{collections::HashMap, rc::Rc, thread::current};
-
 use crate::{
     boxed,
     ffi::signature_parser::{ExternFn, ExternType},
@@ -15,6 +12,8 @@ use crate::{
     rc,
     virtual_machine::libs::types::type_lib::TypeValue,
 };
+use core::panic;
+use std::{collections::HashMap, rc::Rc, thread::current};
 
 type TokenResult = Result<Token, String>;
 type NodeResult = Result<Node, String>;
@@ -2169,6 +2168,18 @@ impl Parser {
             .expect_and_consume(TokenKind::Identifier)?
             .get_text(&self.source);
 
+        let alias = if let Ok(x) = self.current()
+            && x.kind == TokenKind::AS
+        {
+            self.advance()?;
+            Some(
+                self.expect_and_consume(TokenKind::Identifier)?
+                    .get_text(&self.source),
+            )
+        } else {
+            None
+        };
+
         let mut params = vec![];
         self.parse_surrounded(
             TokenKind::LPAREN,
@@ -2189,6 +2200,7 @@ impl Parser {
 
         Ok(ExternFn {
             name,
+			alias,
             params,
             return_type,
             is_const,

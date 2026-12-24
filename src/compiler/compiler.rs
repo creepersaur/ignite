@@ -1703,6 +1703,13 @@ impl Compiler {
                 | Node::Namespace { name, .. } => {
                     scope.insert(name.to_string());
                 }
+
+                Node::Extern { functions, .. } => {
+                    for f in functions {
+                        scope.insert(f.alias.as_ref().unwrap_or(&f.name).to_string());
+                    }
+                }
+
                 _ => {}
             }
         }
@@ -1786,7 +1793,7 @@ impl Compiler {
 
                 Node::Extern { file, functions } => {
                     for f in functions {
-                        fields.push((hash_u64!(&f.name), false));
+                        fields.push((hash_u64!(f.alias.as_ref().unwrap_or(&f.name)), false));
                     }
                     self.compile_extern(file, functions, true);
                 }
@@ -1832,7 +1839,7 @@ impl Compiler {
             if is_namespace_item {
                 self.instructions.push(Inst::DUP);
             }
-            self.emit_store_local(&func.name, func.is_const);
+            self.emit_store_local(func.alias.as_ref().unwrap_or(&func.name), func.is_const);
             if !is_namespace_item {
                 self.instructions.push(Inst::TRY_POP);
             }
