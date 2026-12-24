@@ -1,0 +1,12 @@
+import Flake from "flake" using Flake::*
+let strokes = []
+
+while window() {
+    clear_background(1, 1, 1, 1)
+    is_mouse_button_pressed(0) and strokes.push([])
+    is_mouse_button_down(0) and strokes.last().push(mouse_position())
+
+    for s in strokes {
+        draw_poly_line_rounded(s.flatten(), s.len(), 10, 0, 0, 0, 1, false)
+    }
+}

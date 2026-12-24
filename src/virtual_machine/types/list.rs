@@ -177,7 +177,7 @@ impl IMemberAccessible for TList {
         }
 
         panic!(
-            "Cannot get member `{}` on {self:?}",
+            "Cannot get member id `{}` on {self:?}",
             vm.lookup_intern(*member)
         );
     }
