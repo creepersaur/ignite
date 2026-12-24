@@ -10,6 +10,7 @@ pub fn std_ffi() -> Value {
     let mut namespace = TNamespace::new("FFI", true);
 
     namespace_lib_function!(namespace, "load");
+    namespace_lib_function!(namespace, "struct_def");
     namespace_lib_function!(namespace, "free");
 
     // Numbers & bool

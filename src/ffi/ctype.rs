@@ -94,6 +94,10 @@ pub enum CArg {
     Bool(u8),
     Str(#[allow(unused)] CString, *const c_char),
     Pointer(*mut c_void),
+    OwnedPtr {
+        _keepalive: Box<dyn std::any::Any>,
+        ptr: *mut c_void,
+    },
     Struct(Vec<u8>),
 }
 
@@ -144,13 +148,84 @@ pub fn to_carg(v: &Value, t: CType) -> CArg {
         }
         (CType::Pointer, Value::Pointer(p)) => CArg::Pointer(p.ptr),
         (CType::Pointer, Value::List(list) | Value::Tuple(list)) => {
-            let buf: Vec<f32> = list
-                .values
-                .borrow()
-                .iter()
-                .map(|v| v.clone().as_number("*f32 element") as f32)
-                .collect();
-            CArg::Pointer(buf.as_ptr().cast_mut().cast())
+            let borrowed = list.values.borrow();
+            if borrowed.is_empty() {
+                return CArg::Pointer(std::ptr::null_mut());
+            }
+
+            // Example: infer from first element; extend arms for Struct/Dict/etc.
+            match &borrowed[0] {
+                Value::Number(_) => {
+                    let mut buf: Vec<f32> = borrowed
+                        .iter()
+                        .map(|v| v.clone().as_number("pointer element") as f32)
+                        .collect();
+                    let ptr = buf.as_mut_ptr().cast::<c_void>();
+                    CArg::OwnedPtr {
+                        _keepalive: Box::new(buf),
+                        ptr,
+                    }
+                }
+                Value::Bool(_) => {
+                    let mut buf: Vec<u8> = borrowed
+                        .iter()
+                        .map(|v| match v {
+                            Value::Bool(b) => u8::from(*b),
+                            other => panic!("expected bool in bool list, got {}", other.get_type()),
+                        })
+                        .collect();
+                    let ptr = buf.as_mut_ptr().cast::<c_void>();
+                    CArg::OwnedPtr {
+                        _keepalive: Box::new(buf),
+                        ptr,
+                    }
+                }
+                Value::Pointer(_) => {
+                    let mut buf: Vec<*mut c_void> = borrowed
+                        .iter()
+                        .map(|v| match v {
+                            Value::Pointer(p) => p.ptr,
+                            other => {
+                                panic!("expected pointer in pointer list, got {}", other.get_type())
+                            }
+                        })
+                        .collect();
+                    let ptr = buf.as_mut_ptr().cast::<c_void>();
+                    CArg::OwnedPtr {
+                        _keepalive: Box::new(buf),
+                        ptr,
+                    }
+                }
+                Value::String(_) => {
+                    let cstrs: Vec<CString> = borrowed
+                        .iter()
+                        .map(|v| match v {
+                            Value::String(s) => CString::new(s.0.as_bytes())
+                                .expect("string passed to FFI contains an interior NUL byte"),
+                            other => {
+                                panic!("expected string in string list, got {}", other.get_type())
+                            }
+                        })
+                        .collect();
+                    let mut ptrs: Vec<*const c_char> = cstrs.iter().map(|c| c.as_ptr()).collect();
+                    let ptr = ptrs.as_mut_ptr().cast::<c_void>();
+                    CArg::OwnedPtr {
+                        _keepalive: Box::new((cstrs, ptrs)),
+                        ptr,
+                    }
+                }
+                other => {
+                    // Fallback: keep `Vec<Value>` alive so pointers into it (if any) stay valid,
+                    // or reject if C cannot consume raw `Value`s directly.
+                    let buf: Vec<Value> = borrowed.clone();
+                    let ptr = buf.as_ptr() as *mut c_void;
+                    let _ = other;
+                    CArg::OwnedPtr {
+                        _keepalive: Box::new(buf),
+                        ptr,
+                    }
+                }
+            }
         }
 
         _ => panic!("cannot pass {} as that C type", v.get_type()),

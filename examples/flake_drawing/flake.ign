@@ -2,6 +2,8 @@ let initialized = false
 
 export namespace Flake {
     extern "flake_ffi.dll" {
+		type CC = struct { f32 r, f32 g, f32 b, f32 a }
+
         // lib.rs
         const fn start_window() -> void
         const fn window_open() -> bool
@@ -99,7 +101,7 @@ export namespace Flake {
         const fn draw_line(f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
         const fn draw_arrow(f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
         const fn draw_poly_line(*f32, i32, f32, f32, f32, f32, f32, bool) -> void
-        const fn draw_poly_line_rounded(*f32, i32, f32, f32, f32, f32, f32, bool) -> void
+        const fn draw_poly_line_rounded(*f32, i32, f32, @CC, bool) -> void
         const fn draw_polygon(*f32, i32, f32, f32, f32, f32) -> void
         const fn draw_polygon_concave(*f32, i32, f32, f32, f32, f32) -> void
 
@@ -144,4 +146,11 @@ export namespace Flake {
 	fn draw_circle(x, y, r, color) {
 		draw_circ(x, y, r, color.data[0], color.data[1], color.data[2], color.data[3])
 	}
+
+	const CDawg = Std::FFI::struct_def("Color", [
+		("r", "f32"),
+		("g", "f32"),
+		("b", "f32"),
+		("a", "f32"),
+	])
 }

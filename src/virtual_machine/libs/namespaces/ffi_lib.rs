@@ -4,13 +4,8 @@ use std::{
 };
 
 use crate::{
-    ffi::ctype::parse_signature,
-    get_args,
-    virtual_machine::{
-        libs::{lib::Library, namespaces::classes::foreign_function::foreign_fn::ForeignFnObject},
-        types::{list::TList, pointer::CPointer, string::TString},
-        value::Value,
-        vm::VM,
+    ffi::ctype::parse_signature, get_args, virtual_machine::{
+        libs::{lib::Library, namespaces::classes::foreign_function::foreign_fn::ForeignFnObject}, types::{list::TList, pointer::CPointer, string::TString, structdef::TStructDef}, value::Value, vm::VM,
     },
 };
 
@@ -31,6 +26,49 @@ impl FFILIB {
         Value::ClassObject(ForeignFnObject::new_as_classobject(
             &*lib.0, &*func.0, arg_types, ret,
         ))
+    }
+
+    pub fn struct_def(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let [name_val, fields_val] = get_args!(args, 2);
+
+        let Value::String(name) = name_val else {
+            panic!("FFI::struct_def(name, fields) expects a string as first argument");
+        };
+
+        let Value::List(fields_list) = fields_val else {
+            panic!("FFI::struct_def(name, fields) expects a list as second argument");
+        };
+
+        let mut base_map = hashmap!();
+
+        for entry in fields_list.values.borrow().iter() {
+            let (field_name, field_type) = match entry {
+                Value::String(s) => (s.0.clone(), rc_str!("any")),
+                Value::List(pair) | Value::Tuple(pair) => {
+                    let borrowed = pair.values.borrow();
+                    if borrowed.len() != 2 {
+                        panic!("FFI::struct_def field entry must be [name, type]");
+                    }
+                    let Value::String(fname) = &borrowed[0] else {
+                        panic!("FFI::struct_def field name must be a string");
+                    };
+                    let Value::String(ftype) = &borrowed[1] else {
+                        panic!("FFI::struct_def field type must be a string");
+                    };
+                    (fname.0.clone(), rc_str!(&*ftype.0))
+                }
+                other => panic!(
+                    "FFI::struct_def expected string or [name, type] list, got `{}`",
+                    other.get_type()
+                ),
+            };
+
+            let key = hash_u64!(&field_name);
+            base_map.insert(key, (field_type, field_name));
+        }
+
+        let def = TStructDef::new(name.0.clone(), rc!(base_map));
+        Value::StructDef(rc!(def))
     }
 
     pub fn alloc_f64(_vm: &mut VM, args: Vec<Value>) -> Value {
@@ -326,16 +364,16 @@ impl FFILIB {
         Value::NIL
     }
 
-	pub fn free(_vm: &mut VM, args: Vec<Value>) -> Value {
-		let value = get_args!(args);
+    pub fn free(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let value = get_args!(args);
 
         if let Value::Pointer(x) = value {
             x.free();
-			Value::NIL
+            Value::NIL
         } else {
             panic!("FFI::free(value) expects a pointer");
         }
-	}
+    }
 }
 
 // LIBRARY
@@ -347,6 +385,7 @@ impl Library for FFILIB {
     fn get_function(&self, name: u64) -> Option<Box<dyn Fn(&mut VM, Vec<Value>) -> Value>> {
         Some(match name {
             x if x == hash_u64!("load") => boxed!(Self::load),
+			x if x == hash_u64!("struct_def") => boxed!(Self::struct_def),
             x if x == hash_u64!("free") => boxed!(Self::free),
 
             x if x == hash_u64!("alloc_f64") => boxed!(Self::alloc_f64),

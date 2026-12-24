@@ -1,0 +1,151 @@
+let initialized = false
+
+export namespace Flake {
+    extern "flake_ffi.dll" {
+		type CC = struct { f32 r, f32 g, f32 b, f32 a }
+
+        // lib.rs
+        const fn start_window() -> void
+        const fn window_open() -> bool
+        const fn end_frame() -> void
+
+        // app, window, time
+        const fn quit() -> void
+        const fn sleep(f32) -> void
+        const fn set_window_title(str) -> void
+        const fn set_window_visible(bool) -> void
+        const fn set_window_icon(str) -> void
+        const fn set_window_x(i32) -> void
+        const fn set_window_y(i32) -> void
+        const fn set_window_position(i32, i32) -> void
+        const fn set_window_width(u32) -> void
+        const fn set_window_height(u32) -> void
+        const fn set_window_size(u32, u32) -> void
+        const fn set_window_resizable(bool) -> void
+        const fn set_window_passthrough(bool) -> void
+        const fn set_window_transparent(bool) -> void
+        const fn set_window_decorations(bool) -> void
+        const fn set_skip_taskbar(bool) -> void
+        const fn set_window_level(i32) -> void
+        const fn set_window_buttons as set_window_enabled_buttons(u32) -> void
+        const fn focus_window() -> void
+        const fn window_width() -> f32
+        const fn window_height() -> f32
+        const fn window_x() -> f32
+        const fn window_y() -> f32
+        const fn screen_width() -> f32
+        const fn screen_height() -> f32
+        const fn get_fps() -> i32
+        const fn set_target_fps(u32) -> void
+        const fn set_fps_capped(bool) -> void
+        const fn get_frame_time() -> f32
+        const fn get_frames() -> u64
+
+        // input
+        const fn mouse_x() -> f32
+        const fn mouse_y() -> f32
+        const fn mouse_screen_x() -> f32
+        const fn mouse_screen_y() -> f32
+        const fn global_mouse_x as mouse_x_global() -> f32
+        const fn global_mouse_y as mouse_y_global() -> f32
+        const fn global_mouse_screen_x as mouse_screen_x_global() -> f32
+        const fn global_mouse_screen_y as mouse_screen_y_global() -> f32
+        const fn wheel_x as mouse_wheel_x() -> f32
+        const fn wheel_y as mouse_wheel_y() -> f32
+        const fn global_wheel_x as mouse_wheel_x_global() -> f32
+        const fn global_wheel_y as mouse_wheel_y_global() -> f32
+        const fn set_mouse_icon(i32) -> void
+        const fn is_mouse_button_down(i32) -> bool
+        const fn is_mouse_button_pressed(i32) -> bool
+        const fn is_mouse_button_released(i32) -> bool
+        const fn is_mouse_button_down_global(i32) -> bool
+        const fn is_mouse_button_pressed_global(i32) -> bool
+        const fn is_mouse_button_released_global(i32) -> bool
+        const fn is_key_down(i32) -> bool
+        const fn is_key_pressed(i32) -> bool
+        const fn is_key_released(i32) -> bool
+        const fn is_key_down_global(i32) -> bool
+        const fn is_key_pressed_global(i32) -> bool
+        const fn is_key_released_global(i32) -> bool
+        const fn block_key(i32) -> void
+        const fn unblock_key(i32) -> void
+        const fn get_axis(i32, i32) -> f32
+        const fn get_axis_global(i32, i32) -> f32
+        const fn get_vector_x(i32, i32, i32, i32) -> f32
+        const fn get_vector_y(i32, i32, i32, i32) -> f32
+        const fn get_vector_global_x as get_vector_x_global(i32, i32, i32, i32) -> f32
+        const fn get_vector_global_y as get_vector_y_global(i32, i32, i32, i32) -> f32
+        const fn pressed_key as get_pressed_key() -> i32
+        const fn pressed_key_global as get_pressed_key_global() -> i32
+        const fn last_key_name() -> str
+        const fn typed_string() -> str
+
+        // shapes
+        const fn clear_bg as clear_background(f32, f32, f32, f32) -> void
+        const fn draw_rect as draw_rectangle(f32, f32, f32, f32, f32, f32, f32, f32) -> void
+        const fn draw_rect_rounded as draw_rectangle_rounded(f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
+        const fn draw_rect_rounded_ex as draw_rectangle_rounded_ex(f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
+        const fn draw_rect_lines as draw_rectangle_lines(f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
+        const fn draw_rect_lines_rounded as draw_rectangle_lines_rounded(f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
+        const fn draw_rect_lines_rounded_ex as draw_rectangle_lines_rounded_ex(f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
+        const fn draw_rect_rotated as draw_rectangle_rotated(f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
+        const fn draw_rect_lines_rotated as draw_rectangle_lines_rotated(f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
+        const fn draw_rect_rounded_rotated as draw_rectangle_rounded_rotated(f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
+        const fn draw_rect_rounded_rotated_ex as draw_rectangle_rounded_rotated_ex(f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
+        const fn draw_rect_lines_rounded_rotated as draw_rectangle_lines_rounded_rotated(f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
+        const fn draw_rect_lines_rounded_rotated_ex as draw_rectangle_lines_rounded_rotated_ex(f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
+        const fn draw_circ(f32, f32, f32, f32, f32, f32, f32) -> void
+        const fn draw_circ_lines as draw_circle_lines(f32, f32, f32, f32, f32, f32, f32, f32) -> void
+        const fn draw_triangle(f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
+        const fn draw_triangle_lines(f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
+        const fn draw_line(f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
+        const fn draw_arrow(f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
+        const fn draw_poly_line(*f32, i32, f32, f32, f32, f32, f32, bool) -> void
+        const fn draw_poly_line_rounded(*f32, i32, f32, @CC, bool) -> void
+        const fn draw_polygon(*f32, i32, f32, f32, f32, f32) -> void
+        const fn draw_polygon_concave(*f32, i32, f32, f32, f32, f32) -> void
+
+        // text
+        const fn load_font as load_font_from_path(str) -> i32
+        const fn draw_text(str, f32, f32, f32, i32, f32, f32, f32, f32) -> void
+        const fn measure_text_w(str, f32, i32) -> f32
+        const fn measure_text_h(str, f32, i32) -> f32
+
+        // textures (filter: 0 linear, 1 nearest)
+        const fn create_empty_texture(u32, u32, i32) -> i32
+        const fn load_texture(str) -> i32
+        const fn load_texture_filtered as load_texture_with_filter_type(str, i32) -> i32
+        const fn texture_width(i32) -> u32
+        const fn texture_height(i32) -> u32
+        const fn draw_texture(i32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
+        const fn free_texture(i32) -> void
+        const fn load_texture_from_data(u32, u32, *f32, i32) -> i32
+    }
+
+	fn mouse_position() => (Flake::mouse_x(), Flake::mouse_y())
+
+	fn init() {
+		start_window()
+		return initialized = true
+	}
+	fn window() {
+		if initialized {
+			end_frame()
+			return window_open()
+		}
+		init()
+	}
+
+	// Color stuff
+	class Color {
+		constructor(self, r, g, b, a) {
+			self.data = (r, g, b, a)
+		}
+	}
+
+	fn draw_circle(x, y, r, color) {
+		draw_circ(x, y, r, color.data[0], color.data[1], color.data[2], color.data[3])
+	}
+
+	struct CDawg { r: number, g: number, b: number, a: number}
+}

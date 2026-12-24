@@ -83,6 +83,7 @@ impl ForeignFn {
                         CArg::Str(_, p) => (p as *mut *const c_char).cast(),
                         CArg::Struct(buf) => buf.as_mut_ptr().cast(),
                         CArg::Pointer(p) => (p as *mut *mut c_void).cast(),
+                        CArg::OwnedPtr { ptr, .. } => (ptr as *mut *mut c_void).cast(),
                     })
                     .collect();
 
@@ -182,6 +183,7 @@ impl ForeignFn {
                         CArg::Str(_, p) => arg(p),
                         CArg::Struct(_) => unreachable!(),
                         CArg::Pointer(p) => arg(p),
+						CArg::OwnedPtr { ptr, .. } => arg(ptr),
                     })
                     .collect();
 
