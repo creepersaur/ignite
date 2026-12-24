@@ -2200,7 +2200,7 @@ impl Parser {
 
         Ok(ExternFn {
             name,
-			alias,
+            alias,
             params,
             return_type,
             is_const,
@@ -2244,13 +2244,12 @@ impl Parser {
             }
             TokenKind::AT => {
                 self.advance()?;
+                let alias = &self
+                    .expect_and_consume(TokenKind::Identifier)?
+                    .get_text(&self.source);
                 Ok(aliases
-                    .get(
-                        &self
-                            .expect_and_consume(TokenKind::Identifier)?
-                            .get_text(&self.source),
-                    )
-                    .expect("Unknown type alias")
+                    .get(alias)
+                    .expect(&format!("Unknown type alias: {alias}"))
                     .clone())
             }
             other => Err(format!("Expected extern type, got {:?}", other)),
