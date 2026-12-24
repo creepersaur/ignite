@@ -143,7 +143,7 @@ pub fn to_carg(v: &Value, t: CType) -> CArg {
             CArg::Struct(encode_struct_fields(&borrowed, &fields))
         }
         (CType::Pointer, Value::Pointer(p)) => CArg::Pointer(p.ptr),
-        (CType::Pointer, Value::List(list)) => {
+        (CType::Pointer, Value::List(list) | Value::Tuple(list)) => {
             let buf: Vec<f32> = list
                 .values
                 .borrow()
