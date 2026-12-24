@@ -1,14 +1,22 @@
-import Flake from "flake"
+import Flake from "flake" using Flake::*
 
-Flake::start_window()
+let draw_color = new Color(0, 0, 0, 1)
+let strokes = []
 
-while Flake::window_open() {
-    Flake::clear_bg(0.1, 0.1, 0.1, 1.0)
+while window() {
+    clear_background(1, 1, 1, 1)
 
-    let mx, my = Flake::mouse_x(), Flake::mouse_y()
+	is_mouse_button_pressed(0) and strokes.push([])
+    is_mouse_button_down(0) and strokes.last().push(mouse_position())
 
-    Flake::is_mouse_button_down(0) &&
-		Flake::draw_circle(mx, my, 25.0, 0.0, 1.0, 0.0, 1.0)
-
-    Flake::end_frame()
+    draw_poly_line_rounded(
+        strokes.last().flatten(),
+        strokes.last().len(),
+        10,
+        draw_color.data[0],
+        draw_color.data[1],
+        draw_color.data[2],
+        draw_color.data[3],
+        false,
+    )
 }

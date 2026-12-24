@@ -34,7 +34,7 @@ list_functions![
     "append",
     "append_left",
     "append_reverse",
-	"concat",
+    "concat",
     "copy",
     "count",
     "sort",
@@ -51,6 +51,9 @@ list_functions![
     "contains",
     "unique",
     "sum",
+    "flatten",
+    "first",
+    "last",
 ];
 
 pub struct ListLib;
@@ -589,6 +592,71 @@ impl ListLib {
             panic!("Can only use list.sum on Lists");
         }
     }
+
+    fn flatten_into(values: &[Value], depth: isize, out: &mut Vec<Value>) {
+        for item in values {
+            match item {
+                Value::List(inner) if depth != 0 => {
+                    let next_depth = if depth > 0 { depth - 1 } else { -1 };
+                    Self::flatten_into(&inner.values.borrow(), next_depth, out);
+                }
+                Value::Tuple(inner) if depth != 0 => {
+                    let next_depth = if depth > 0 { depth - 1 } else { -1 };
+                    Self::flatten_into(&inner.values.borrow(), next_depth, out); // or inner.as_slice() / borrow()
+                }
+                other => out.push(other.clone()),
+            }
+        }
+    }
+
+    fn flatten(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let (list, depth) = match args.len() {
+            1 => {
+                let [list] = get_args!(args, 1);
+                (list, 1_isize)
+            }
+            2 => {
+                let [list, depth_val] = get_args!(args, 2);
+                let depth = match depth_val {
+                    Value::Number(n) => n as isize,
+                    other => panic!(
+                        "Expected number as depth in list.flatten, got `{}`",
+                        other.get_type()
+                    ),
+                };
+                (list, depth)
+            }
+            _ => panic!("list.flatten expects 1 or 2 arguments"),
+        };
+
+        if let Value::List(inner) = list {
+            let mut flattened = Vec::new();
+            Self::flatten_into(&inner.values.borrow(), depth, &mut flattened);
+            Value::List(TList::new(rc!(RefCell::new(flattened))))
+        } else {
+            panic!("Can only use list.flatten on Lists");
+        }
+    }
+
+    fn first(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let list = get_args!(args);
+
+        if let Value::List(inner) = list {
+            inner.values.borrow().first().cloned().unwrap_or(Value::NIL)
+        } else {
+            panic!("Can only use list.first on Lists");
+        }
+    }
+
+    fn last(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let list = get_args!(args);
+
+        if let Value::List(inner) = list {
+            inner.values.borrow().last().cloned().unwrap_or(Value::NIL)
+        } else {
+            panic!("Can only use list.last on Lists");
+        }
+    }
 }
 
 // LIBRARY
@@ -630,6 +698,9 @@ impl Library for ListLib {
             x if x == hash_u64!("shuffle") => boxed!(Self::shuffle),
             x if x == hash_u64!("unique") => boxed!(Self::unique),
             x if x == hash_u64!("sum") => boxed!(Self::sum),
+            x if x == hash_u64!("flatten") => boxed!(Self::flatten),
+            x if x == hash_u64!("first") => boxed!(Self::first),
+            x if x == hash_u64!("last") => boxed!(Self::last),
 
             _ => return None,
         })

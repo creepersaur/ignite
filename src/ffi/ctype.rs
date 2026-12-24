@@ -142,8 +142,15 @@ pub fn to_carg(v: &Value, t: CType) -> CArg {
             let borrowed = s.values.borrow();
             CArg::Struct(encode_struct_fields(&borrowed, &fields))
         }
-        (CType::Pointer, Value::Pointer(p)) => {
-            CArg::Pointer(p.ptr)
+        (CType::Pointer, Value::Pointer(p)) => CArg::Pointer(p.ptr),
+        (CType::Pointer, Value::List(list)) => {
+            let buf: Vec<f32> = list
+                .values
+                .borrow()
+                .iter()
+                .map(|v| v.clone().as_number("*f32 element") as f32)
+                .collect();
+            CArg::Pointer(buf.as_ptr().cast_mut().cast())
         }
 
         _ => panic!("cannot pass {} as that C type", v.get_type()),
