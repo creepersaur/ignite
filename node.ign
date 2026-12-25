@@ -1,0 +1,56 @@
+let calculation_functions = {}
+
+export fn calculation_func(node_id, f) {
+	if !calculation_functions.contains_key(node_id) {
+		calculation_functions[node_id] = f
+	}
+}
+
+class Position {
+	constructor(self, x = 0, y = 0) {
+		self.x = x
+		self.y = y
+	}
+}
+
+export class Node {
+	constructor(self, node_id, func) {
+		self.id = node_id
+		self.cached = false
+		self.inputs = {}
+		self.outputs = {}
+
+		self.position =
+
+		if func => calculation_func(node_id, func)
+	}
+
+	fn add_input(self, name, node, output) {
+		self.inputs[name] = (node, output)
+	}
+
+	fn add_output(self, name, node, input) {
+		node.add_input(input, node, name)
+	}
+
+	fn calculate(self) {
+		if !self.cached => calculation_functions[self.id](self)
+	}
+
+	fn get_input(self, name) {
+		self.inputs[name][0].calculate()
+		self.inputs[name][0].outputs[self.inputs[name][1]]
+	}
+
+	fn set_output(self, name, value) {
+		self.outputs["out"] = value
+	}
+
+	fn mark_dirty_recursive(self) {
+		self.cached = false
+
+		for (node, _) in self.inputs.values() {
+			node.mark_dirty_recursive()
+		}
+	}
+}

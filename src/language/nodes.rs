@@ -87,6 +87,7 @@ pub enum Node {
         is_const: bool,
     },
     SetVariable {
+		is_expr: bool,
         target: Box<Node>,
         value: Box<Node>,
     },
@@ -253,7 +254,7 @@ impl Node {
             }
 
             // Setting stuff
-            Node::SetVariable { target, value }
+            Node::SetVariable { target, value, .. }
             | Node::ShorthandAssignment { target, value, .. } => {
                 target.requires_scope() || value.requires_scope()
             }

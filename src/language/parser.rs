@@ -220,6 +220,22 @@ impl Parser {
         taken
     }
 
+    fn check(&mut self, kind: TokenKind) -> bool {
+        if let Ok(x) = self.current() {
+            x.kind == kind
+        } else {
+            false
+        }
+    }
+
+    fn match_and_consume(&mut self, kind: TokenKind) -> bool {
+        if self.check(kind) {
+            let _ = self.advance();
+            return true;
+        }
+        false
+    }
+
     pub fn parse(&mut self) -> NodeResult {
         self.skip_new_lines_and_semi();
         if !self.keep_comments {
@@ -266,7 +282,19 @@ impl Parser {
             TokenKind::FOR => expr_stmt!(self.parse_for()),
             TokenKind::LOOP => expr_stmt!(self.parse_loop()),
 
-            _ => expr_stmt!(self.parse_expression()),
+            _ => {
+                let checkpoint = self.pos;
+
+                let first = self.parse_ternary_op()?;
+                if self.check(TokenKind::COMMA) {
+                    if let Some(multi) = self.try_parse_multi_assign(first) {
+                        return expr_stmt!(multi);
+                    }
+                }
+
+                self.pos = checkpoint;
+                expr_stmt!(self.parse_expression())
+            }
         }
     }
 
@@ -345,9 +373,60 @@ impl Parser {
         self.advance()?;
 
         Ok(Node::SetVariable {
+			is_expr: true,
             target: boxed!(expr),
             value: boxed!(self.parse_expression()?),
         })
+    }
+
+    fn try_parse_multi_assign(&mut self, first: Node) -> Option<NodeResult> {
+        if !self.match_and_consume(TokenKind::COMMA) {
+            return None;
+        }
+
+        let mut names = vec![first];
+        names.push(match self.parse_ternary_op() {
+            Ok(n) => n,
+            Err(e) => return Some(Err(e)),
+        });
+
+        while self.match_and_consume(TokenKind::COMMA) {
+            names.push(match self.parse_ternary_op() {
+                Ok(n) => n,
+                Err(e) => return Some(Err(e)),
+            });
+        }
+
+        if !self.match_and_consume(TokenKind::EQUAL) {
+            return None;
+        }
+
+        let mut values = Vec::with_capacity(names.len());
+        values.push(match self.parse_ternary_op() {
+            Ok(v) => v,
+            Err(e) => return Some(Err(e)),
+        });
+
+        while self.match_and_consume(TokenKind::COMMA) {
+            values.push(match self.parse_ternary_op() {
+                Ok(v) => v,
+                Err(e) => return Some(Err(e)),
+            });
+        }
+
+        if names.len() != values.len() {
+            return Some(Err("Mismatched arity in multiple assignment".into()));
+        }
+
+        let mut nodes = vec![];
+        nodes.extend(values.iter().rev().cloned());
+        nodes.extend(names.iter().map(|x| Node::SetVariable {
+			is_expr: false,
+            target: x.clone().into(),
+            value: boxed!(Node::Nop),
+        }));
+
+        Some(Ok(Node::Multiple(nodes)))
     }
 
     fn parse_shorthand_assignment(&mut self, expr: Node, token: TokenKind) -> NodeResult {

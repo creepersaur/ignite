@@ -289,7 +289,7 @@ impl Compiler {
             } => self.compile_range(start, end, step, *inclusive),
 
             Node::ExprStmt(x) => match x.as_ref() {
-                Node::SetVariable { target, value } => {
+                Node::SetVariable { target, value, .. } => {
                     self.compile_set_variable(false, target, value)
                 }
 
@@ -336,7 +336,7 @@ impl Compiler {
                 values,
                 is_const,
             } => self.compile_let(patterns, &mut values.clone(), *is_const),
-            Node::SetVariable { target, value } => self.compile_set_variable(true, target, value),
+            Node::SetVariable { target, value, is_expr } => self.compile_set_variable(*is_expr, target, value),
             Node::ShorthandAssignment {
                 token,
                 target,

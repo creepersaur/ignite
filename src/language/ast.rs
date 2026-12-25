@@ -185,7 +185,7 @@ impl AST {
                 Self::prune_node(expr);
                 Self::prune_node(member);
             }
-            Node::SetVariable { target, value } => {
+            Node::SetVariable { target, value, .. } => {
                 Self::prune_node(target);
                 Self::prune_node(value);
             }
@@ -570,7 +570,8 @@ impl AST {
                     .collect(),
                 is_const,
             },
-            Node::SetVariable { target, value } => Node::SetVariable {
+            Node::SetVariable { target, value, is_expr } => Node::SetVariable {
+				is_expr,
                 target: boxed!(Self::fold_constants(*target)),
                 value: boxed!(Self::fold_constants(*value)),
             },

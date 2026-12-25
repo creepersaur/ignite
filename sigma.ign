@@ -1,12 +1,26 @@
-import Flake from "flake" using Flake::*
-let strokes = []
+// import Flake from "flake" using Flake::*
 
-while window() {
-    clear_background(1, 1, 1, 1)
-    is_mouse_button_pressed(0) and strokes.push([])
-    is_mouse_button_down(0) and strokes.last().push(mouse_position())
+import Node, calculation_func from "node"
 
-    for s in strokes {
-        draw_poly_line_rounded(s.flatten(), s.len(), 10, 0, 0, 0, 1, false)
-    }
-}
+let A = new Node("input", fn(self) {
+	self.set_output("out", 1)
+})
+
+let B = new Node("input", fn(self) {
+	self.set_output("out", 1)
+})
+
+let OUT = new Node("output", fn(self) {
+	self.set_output(
+		"out",
+		self.get_input("a") + self.get_input("b")
+	)
+})
+
+OUT.add_input("a", A, "out")
+OUT.add_input("b", B, "out")
+
+OUT.mark_dirty_recursive()
+OUT.calculate()
+
+println(OUT.outputs)

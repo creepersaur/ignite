@@ -546,7 +546,7 @@ impl AST {
                 }
                 s
             }
-            Node::SetVariable { target, value } => format!(
+            Node::SetVariable { target, value, .. } => format!(
                 "{} = {}",
                 Self::print_at(target, indent),
                 Self::print_at(value, indent)
