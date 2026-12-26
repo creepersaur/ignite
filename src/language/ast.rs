@@ -598,10 +598,11 @@ impl AST {
                 is_const,
                 block: boxed!(Self::fold_constants(*block)),
             },
-            Node::FunctionCall { target, args, keep } => Node::FunctionCall {
+            Node::FunctionCall { target, args, keep, contains_unpack } => Node::FunctionCall {
                 target: boxed!(Self::fold_constants(*target)),
                 args: args.into_iter().map(Self::fold_constants).collect(),
 				keep,
+				contains_unpack
             },
 
             Node::ReturnStatement(val) => {

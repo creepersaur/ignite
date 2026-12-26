@@ -141,6 +141,10 @@ pub enum Inst {
     GET_ITER(u32),
     FOR_ITER(u32),
 
+	BEGIN_SPREAD,
+	END_SPREAD,
+	UNPACK,
+
     // Match statement
     MATCH,
 

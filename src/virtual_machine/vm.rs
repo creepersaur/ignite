@@ -76,6 +76,7 @@ pub struct ExecState {
     pub call_stack: Vec<CallFrame>,
     pub locals: Vec<Rc<RefCell<HashMap<u64, (Value, bool)>>>>,
     pub iterators: Vec<IteratorFrame>,
+    pub unpack_spreads: Vec<Vec<usize>>,
 }
 
 impl ExecState {
@@ -95,6 +96,7 @@ impl ExecState {
             }],
             locals: vec![rc!(RefCell::new(HashMap::new()))],
             iterators: Vec::with_capacity(30),
+            unpack_spreads: Vec::with_capacity(30),
         }
     }
 }
@@ -560,6 +562,14 @@ impl VM {
 
     pub fn call_function(&mut self, f: &Box<TFunction>, mut args_count: u16) {
         let stack_len = self.state.stack.len();
+        let (unpack_count, unpack_sum) = if let Some(last) = self.state.unpack_spreads.last_mut() {
+            (last.len() as u16, last.drain(..).sum::<usize>() as u16)
+        } else {
+            (0, 0)
+        };
+
+        args_count += unpack_sum - unpack_count;
+
         let stack_start = stack_len - args_count as usize;
         if let Some(ref target) = f.target {
             self.state.stack.push(target.as_ref().clone());
@@ -854,24 +864,28 @@ impl VM {
                 Inst::NOP => {}
                 Inst::COMMENT(_) => {}
                 Inst::TO_STRING => {
-                    let s = self.pop();
-
-                    if let Value::ClassObject(obj) = &s {
-                        if let Some(f) = obj
-                            .base
+                    let mut s = self.pop();
+                    let method = if let Value::ClassObject(obj) = &s {
+                        obj.base
                             .borrow()
                             .functions
                             .borrow()
                             .get(&hash_u64!("__tostring__"))
-                        {
-                            self.state.stack.push(s.clone());
-                            if let Value::Function(f) = f {
-                                self.call_function(&f, 1);
-                            }
+                            .cloned()
+                    } else {
+                        None
+                    };
+
+                    if let Some(Value::Function(f)) = method {
+                        self.state.stack.push(s);
+                        self.call_function(&f, 1);
+                        if f.handler.is_none() {
+                            self.run(false, true);
                         }
+                        s = self.pop();
                     }
 
-                    self.state.stack.push(Value::string(s))
+                    self.state.stack.push(Value::string(s));
                 }
                 Inst::POP => {
                     self.pop();
@@ -1966,6 +1980,30 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                         }
                     } else {
                         panic!("Cannot iterate over {value:?}");
+                    }
+                }
+
+                Inst::BEGIN_SPREAD => self.state.unpack_spreads.push(vec![]),
+                Inst::END_SPREAD => {
+                    self.state.unpack_spreads.pop();
+                }
+                Inst::UNPACK => {
+                    let value = self.pop();
+
+                    match value {
+                        Value::List(list) | Value::Tuple(list) => {
+                            let values = list.values.borrow();
+                            let count = values.len();
+
+                            self.state.stack.extend(values.iter().rev().cloned());
+                            self.state
+                                .unpack_spreads
+                                .last_mut()
+                                .expect("unpack_spreads.len() === 0")
+                                .push(count);
+                        }
+
+                        _ => panic!("Cannot unpack {:?}", value),
                     }
                 }
 

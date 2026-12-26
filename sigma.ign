@@ -1,22 +1,6 @@
-import Node, calculation_func from "node"
-
-let A = new Node("input", fn(self) => self.set("out", 1))
-let B = new Node("input", fn(self) => self.set("out", 1))
-
-let OUT = new Node(
-    "output",
-    fn(self) => self.set(
-		"out",
-		self.get("a") + self.get("b")
-	)
-)
-
-OUT.add_input("a", A, "out")
-OUT.add_input("b", B, "out")
-OUT.recalculate()
-
-import Flake from "flake" using Flake::*
-
-while window(BLACK) {
-	OUT.draw()
+fn hello(a, b, c, d) {
+	println(a, b, c, d)
+	return (10, 20)
 }
+
+hello(...hello(...(1, 2), ...(3, 4)), ...(30, 40))

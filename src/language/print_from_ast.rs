@@ -351,6 +351,7 @@ impl AST {
 
             // Expressions vs Statements
             Node::ExprStmt(node) => Self::print_at(node, indent),
+            Node::Unpack(node) => format!("...{}", Self::print_at(node, indent)),
             Node::Multiple(nodes) => {
                 // `import A, B as C from "path"` / `import * from "path"` desugar to
                 // [ImportStatement { pop_module: false }, UsingStatement { sequence: [] }]

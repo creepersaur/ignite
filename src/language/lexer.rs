@@ -11,6 +11,7 @@ const DOUBLE: [&str; 21] = [
     "->", "||", "&&", "<=", ">=", "==", "!=", "=>", "::", "..", "++", "--", "+=", "-=", "*=", "/=",
     "%=", "^=", "//", "??", "?:",
 ];
+const TRIPLE: [&str; 1] = ["..."];
 
 #[derive(Debug)]
 pub struct Lexer {
@@ -103,6 +104,29 @@ impl Lexer {
                             self.advance();
                             continue;
                         }
+                    }
+
+                    if tokens.len() > 0
+                        && self.pos > 1
+                        && TRIPLE.contains(
+                            &format!(
+                                "{}{}{c}",
+                                self.chars[self.pos as usize - 2],
+                                self.chars[self.pos as usize - 1]
+                            )
+                            .as_str(),
+                        )
+                    {
+                        tokens.pop();
+                        current_token = format!(
+                            "{}{}{c}",
+                            self.chars[self.pos as usize - 2],
+                            self.chars[self.pos as usize - 1]
+                        );
+
+                        tokens.push(Self::identify(&current_token, start_pos - 2));
+                        current_token.clear();
+                        break;
                     }
 
                     if tokens.len() > 0
@@ -216,8 +240,8 @@ impl Lexer {
             "import" => IMPORT,
             "export" => EXPORT,
             "from" => FROM,
-			"extern" => EXTERN,
-			"type" => TYPE,
+            "extern" => EXTERN,
+            "type" => TYPE,
 
             // Punctuation
             "(" => LPAREN, // Parenthesis ()
@@ -270,6 +294,7 @@ impl Lexer {
             "/=" => DIV_SH,
             "%=" => MOD_SH,
             "^=" => POW_SH,
+            "..." => UNPACK,
 
             _ => Self::identify_other(text),
         };

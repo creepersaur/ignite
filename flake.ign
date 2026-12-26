@@ -80,7 +80,7 @@ export namespace Flake {
 
         // shapes
         const fn clear_bg as clear_background(f32, f32, f32, f32) -> void
-        const fn draw_rect(f32, f32, f32, f32, f32, f32, f32, f32) -> void
+        const fn draw_rect as draw_rectangle(f32, f32, f32, f32, f32, f32, f32, f32) -> void
         const fn draw_rect_rounded as draw_rectangle_rounded(f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
         const fn draw_rect_rounded_ex as draw_rectangle_rounded_ex(f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
         const fn draw_rect_lines as draw_rectangle_lines(f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
@@ -92,7 +92,7 @@ export namespace Flake {
         const fn draw_rect_rounded_rotated_ex as draw_rectangle_rounded_rotated_ex(f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
         const fn draw_rect_lines_rounded_rotated as draw_rectangle_lines_rounded_rotated(f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
         const fn draw_rect_lines_rounded_rotated_ex as draw_rectangle_lines_rounded_rotated_ex(f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
-        const fn draw_circ(f32, f32, f32, f32, f32, f32, f32) -> void
+        const fn draw_circ as draw_circle(f32, f32, f32, f32, f32, f32, f32) -> void
         const fn draw_circ_lines as draw_circle_lines(f32, f32, f32, f32, f32, f32, f32, f32) -> void
         const fn draw_triangle(f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
         const fn draw_triangle_lines(f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) -> void
@@ -136,25 +136,13 @@ export namespace Flake {
 	}
 
 	// Color stuff
-	class Color {
-		constructor(self, r = 0, g = 0, b = 0, a = 1) {
-			self.data = (r, g, b, a)
-		}
-	}
+	fn Color(r = 0, g = 0, b = 0, a = 1) => (r, g, b, a)
 
-	const BLACK = new Color()
-	const GRAY = new Color(0.2, 0.2, 0.2)
-	const RED = new Color(1)
-	const GREEN = new Color(0, 1)
-	const BLUE = new Color(0, 0, 1)
-
-	fn draw_circle(x, y, r, color) {
-		draw_circ(x, y, r, color.data[0], color.data[1], color.data[2], color.data[3])
-	}
-
-	fn draw_rectangle(x, y, w, h, color) {
-		draw_rect(x, y, w, h, color.data[0], color.data[1], color.data[2], color.data[3])
-	}
+	const BLACK = Color()
+	const GRAY = Color(0.2, 0.2, 0.2)
+	const RED = Color(1)
+	const GREEN = Color(0, 1)
+	const BLUE = Color(0, 0, 1)
 
 	struct CDawg { r: number, g: number, b: number, a: number}
 }

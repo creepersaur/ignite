@@ -39,6 +39,7 @@ pub struct Compiler {
     pub scope_base: usize,
     pub scope_base_stack: Vec<usize>,
     pub current_captures: Vec<usize>,
+    pub unpack_count: usize,
 
     pub entry_path: Rc<str>,
     pub modules: HashMap<Rc<str>, Rc<RefCell<Module>>>,
@@ -71,6 +72,7 @@ impl Compiler {
             scope_base: 0,
             scope_base_stack: vec![],
             current_captures: vec![],
+            unpack_count: 0,
 
             entry_path: entry_file.clone(),
             modules: {
@@ -311,6 +313,7 @@ impl Compiler {
                 }
             },
             Node::Multiple(nodes) => self.compile_multiple(nodes),
+            Node::Unpack(node) => self.compile_unpack(node),
 
             Node::UnaryOp {
                 op,
@@ -336,7 +339,11 @@ impl Compiler {
                 values,
                 is_const,
             } => self.compile_let(patterns, &mut values.clone(), *is_const),
-            Node::SetVariable { target, value, is_expr } => self.compile_set_variable(*is_expr, target, value),
+            Node::SetVariable {
+                target,
+                value,
+                is_expr,
+            } => self.compile_set_variable(*is_expr, target, value),
             Node::ShorthandAssignment {
                 token,
                 target,
@@ -366,8 +373,8 @@ impl Compiler {
                 block,
                 name.is_none(),
             ),
-            Node::FunctionCall { target, args, keep } => {
-                self.compile_function_call(target, args, keep)
+            Node::FunctionCall { target, args, keep, contains_unpack } => {
+                self.compile_function_call(target, args, keep, contains_unpack)
             }
 
             Node::IfStatement {
@@ -446,6 +453,12 @@ impl Compiler {
         for node in nodes {
             self.compile_node(node);
         }
+    }
+
+    pub fn compile_unpack(&mut self, node: &Box<Node>) {
+        self.compile_node(node);
+        self.instructions.push(Inst::UNPACK);
+        self.unpack_count += 1;
     }
 
     pub fn compile_export(&mut self, node: &Box<Node>) {
@@ -989,7 +1002,10 @@ impl Compiler {
         self.emit_get_prop(member, is_static);
     }
 
-    pub fn compile_function_call(&mut self, target: &Box<Node>, args: &Vec<Node>, keep: &bool) {
+    pub fn compile_function_call(&mut self, target: &Box<Node>, args: &Vec<Node>, keep: &bool, contains_unpack: &bool) {
+		if *contains_unpack {
+			self.instructions.push(Inst::BEGIN_SPREAD);
+		}
         for i in args.iter().rev() {
             self.compile_node(i);
         }
@@ -1012,6 +1028,9 @@ impl Compiler {
             self.compile_node(&**target);
             self.instructions.push(Inst::CALL(args.len() as u16, *keep));
         }
+		if *contains_unpack {
+			self.instructions.push(Inst::END_SPREAD);
+		}
     }
 
     pub fn compile_if_statement(

@@ -1,7 +1,9 @@
 use std::rc::Rc;
 
 use crate::{
-    ffi::signature_parser::ExternFn, language::{parser::Pattern, token::TokenKind}, virtual_machine::libs::types::type_lib::TypeValue,
+    ffi::signature_parser::ExternFn,
+    language::{parser::Pattern, token::TokenKind},
+    virtual_machine::libs::types::type_lib::TypeValue,
 };
 
 #[allow(unused)]
@@ -17,6 +19,7 @@ pub enum Node {
     // Expressions vs Statements
     ExprStmt(Box<Node>),
     Multiple(Vec<Node>),
+    Unpack(Box<Node>),
 
     // LITERALS
     NIL,
@@ -87,7 +90,7 @@ pub enum Node {
         is_const: bool,
     },
     SetVariable {
-		is_expr: bool,
+        is_expr: bool,
         target: Box<Node>,
         value: Box<Node>,
     },
@@ -114,7 +117,8 @@ pub enum Node {
     FunctionCall {
         target: Box<Node>,
         args: Vec<Node>,
-		keep: bool,
+        keep: bool,
+        contains_unpack: bool,
     },
 
     ReturnStatement(Option<Box<Node>>),

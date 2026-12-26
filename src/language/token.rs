@@ -66,6 +66,7 @@ pub enum TokenKind {
     // INTERFACE,
     STRUCT,
 	TYPE,
+	UNPACK,
 
 	// Modules
 	IMPORT,

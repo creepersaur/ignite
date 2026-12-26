@@ -59,7 +59,7 @@ export class Node {
 
 	fn draw(self) {
 		let width = 20 + measure_text_w(self.id, 16, 0)
-		draw_rectangle(0, 0, width, 100, GRAY)
+		draw_rectangle(0, 0, width, 100, ...GRAY)
 		draw_text()
 	}
 }

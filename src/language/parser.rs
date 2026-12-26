@@ -373,7 +373,7 @@ impl Parser {
         self.advance()?;
 
         Ok(Node::SetVariable {
-			is_expr: true,
+            is_expr: true,
             target: boxed!(expr),
             value: boxed!(self.parse_expression()?),
         })
@@ -421,7 +421,7 @@ impl Parser {
         let mut nodes = vec![];
         nodes.extend(values.iter().rev().cloned());
         nodes.extend(names.iter().map(|x| Node::SetVariable {
-			is_expr: false,
+            is_expr: false,
             target: x.clone().into(),
             value: boxed!(Node::Nop),
         }));
@@ -1131,6 +1131,7 @@ impl Parser {
         self.advance()?; // consume LPAREN
 
         let mut args = vec![];
+		let mut contains_unpack = false;
 
         loop {
             self.skip_new_lines();
@@ -1150,7 +1151,12 @@ impl Parser {
                 break;
             }
 
-            args.push(self.parse_expression()?);
+			if self.check(TokenKind::UNPACK) {
+				args.push(self.parse_unpack()?);
+				contains_unpack = true;
+			} else {
+				args.push(self.parse_expression()?);
+			}
 
             if let Ok(next) = self.current()
                 && next.kind == TokenKind::COMMA
@@ -1168,6 +1174,7 @@ impl Parser {
             target: boxed!(expr),
             args,
             keep: false,
+			contains_unpack,
         })
     }
 
@@ -2333,5 +2340,11 @@ impl Parser {
             }
             other => Err(format!("Expected extern type, got {:?}", other)),
         }
+    }
+
+    fn parse_unpack(&mut self) -> NodeResult {
+        self.advance()?;
+
+        Ok(Node::Unpack(boxed!(self.parse_expression()?)))
     }
 }
