@@ -560,15 +560,19 @@ impl VM {
         self.constants.extend(constants);
     }
 
-    pub fn call_function(&mut self, f: &Box<TFunction>, mut args_count: u16) {
-        let stack_len = self.state.stack.len();
+	fn get_stack_len_and_arg_count(&mut self, args_count: u16) -> (usize, u16) {
+		let stack_len = self.state.stack.len();
         let (unpack_count, unpack_sum) = if let Some(last) = self.state.unpack_spreads.last_mut() {
             (last.len() as u16, last.drain(..).sum::<usize>() as u16)
         } else {
             (0, 0)
         };
 
-        args_count += unpack_sum - unpack_count;
+		(stack_len, args_count + unpack_sum - unpack_count)
+	}
+
+    pub fn call_function(&mut self, f: &Box<TFunction>, mut args_count: u16) {
+		let (stack_len, mut args_count) = self.get_stack_len_and_arg_count(args_count);
 
         let stack_start = stack_len - args_count as usize;
         if let Some(ref target) = f.target {
@@ -623,7 +627,7 @@ impl VM {
     }
 
     pub fn fast_call(&mut self, func: NativeFunction, args_count: u16) -> Value {
-        let stack_len = self.state.stack.len();
+		let (stack_len, mut args_count) = self.get_stack_len_and_arg_count(args_count);
         let stack_start = stack_len - args_count as usize;
         let args = &mut self.state.stack[stack_start..];
 

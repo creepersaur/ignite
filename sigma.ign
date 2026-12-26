@@ -1,6 +1,3 @@
-fn hello(a, b, c, d) {
-	println(a, b, c, d)
-	return (10, 20)
-}
+let data = ["John", "Doe"]
 
-hello(...hello(...(1, 2), ...(3, 4)), ...(30, 40))
+println(...data)
