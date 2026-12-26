@@ -288,7 +288,7 @@ impl Parser {
                 let first = self.parse_ternary_op()?;
                 if self.check(TokenKind::COMMA) {
                     if let Some(multi) = self.try_parse_multi_assign(first) {
-                        return expr_stmt!(multi);
+                        return multi;
                     }
                 }
 

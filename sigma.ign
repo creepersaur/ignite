@@ -1,26 +1,22 @@
-// import Flake from "flake" using Flake::*
-
 import Node, calculation_func from "node"
 
-let A = new Node("input", fn(self) {
-	self.set_output("out", 1)
-})
+let A = new Node("input", fn(self) => self.set("out", 1))
+let B = new Node("input", fn(self) => self.set("out", 1))
 
-let B = new Node("input", fn(self) {
-	self.set_output("out", 1)
-})
-
-let OUT = new Node("output", fn(self) {
-	self.set_output(
+let OUT = new Node(
+    "output",
+    fn(self) => self.set(
 		"out",
-		self.get_input("a") + self.get_input("b")
+		self.get("a") + self.get("b")
 	)
-})
+)
 
 OUT.add_input("a", A, "out")
 OUT.add_input("b", B, "out")
+OUT.recalculate()
 
-OUT.mark_dirty_recursive()
-OUT.calculate()
+import Flake from "flake" using Flake::*
 
-println(OUT.outputs)
+while window(BLACK) {
+	OUT.draw()
+}

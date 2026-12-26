@@ -59,6 +59,7 @@ pub struct CallFrame {
     stack_len: usize,
     args_count: usize,
     iter_base: usize,
+    args_left: usize,
     upvalues: Vec<Rc<RefCell<HashMap<u64, (Value, bool)>>>>,
     module: Rc<RefCell<Module>>,
 }
@@ -88,6 +89,7 @@ impl ExecState {
                 stack_len: 0,
                 args_count: 0,
                 iter_base: 0,
+                args_left: 0,
                 upvalues: Vec::with_capacity(20),
                 module,
             }],
@@ -520,7 +522,14 @@ impl VM {
 
     #[inline]
     pub fn pop(&mut self) -> Value {
-        return self.state.stack.pop().unwrap();
+        self.state.stack.pop().unwrap_or_else(|| {
+            panic!(
+                "VM stack underflow: stack_len={}, frame_depth={}, pos={}",
+                self.state.stack.len(),
+                self.state.call_stack.len(), // or your frame stack field
+                self.state.pos,
+            );
+        })
     }
 
     #[inline]
@@ -595,6 +604,7 @@ impl VM {
                 stack_len: self.state.stack.len(),
                 iter_base: self.state.iterators.len(),
                 args_count: args_count as usize,
+                args_left: args_count as usize,
                 upvalues: f.upvalues.clone(),
                 module: module.clone(),
             });
@@ -811,6 +821,13 @@ impl VM {
         self.state.pos = 0;
     }
 
+    pub fn current_frame_mut(&mut self) -> &mut CallFrame {
+        self.state
+            .call_stack
+            .last_mut()
+            .expect("No CallFrames in call stack")
+    }
+
     pub fn run(&mut self, debug: bool, stop_at_return: bool) {
         let entry_depth = self.state.call_stack.len();
         let mut code = self.instructions.clone();
@@ -864,18 +881,32 @@ impl VM {
                 }
                 Inst::DEFAULT => {
                     let default_value = self.pop();
-                    let given_value = self.pop_or_nil();
+                    let frame = self.current_frame_mut();
 
-                    if let Value::NIL = given_value {
-                        self.state.stack.push(default_value);
+                    let given_value = if frame.args_left > 0 {
+                        frame.args_left -= 1;
+                        self.pop()
                     } else {
-                        self.state.stack.push(given_value);
-                    }
+                        Value::NIL
+                    };
+
+                    self.state.stack.push(if let Value::NIL = given_value {
+                        default_value
+                    } else {
+                        given_value
+                    });
                 }
                 Inst::DEFAULT_NIL => {
-                    if self.state.stack.len() == 0 {
-                        self.state.stack.push(Value::NIL)
-                    }
+                    let frame = self.current_frame_mut();
+
+                    let value = if frame.args_left > 0 {
+                        frame.args_left -= 1;
+                        self.pop()
+                    } else {
+                        Value::NIL
+                    };
+
+                    self.state.stack.push(value);
                 }
 
                 Inst::PUSH(value) => self.state.stack.push(value.as_ref().clone()),
@@ -2008,6 +2039,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                                 stack_len: self.state.stack.len(),
                                 iter_base: self.state.iterators.len(),
                                 args_count: 0,
+                                args_left: 0,
                                 upvalues: Vec::new(),
                                 module: module.clone(),
                             });
