@@ -42,6 +42,7 @@ pub struct Compiler {
     pub unpack_count: usize,
 
     pub entry_path: Rc<str>,
+    pub base_dir: PathBuf,
     pub modules: HashMap<Rc<str>, Rc<RefCell<Module>>>,
 }
 
@@ -75,6 +76,7 @@ impl Compiler {
             unpack_count: 0,
 
             entry_path: entry_file.clone(),
+            base_dir: canon_path.parent().unwrap().to_path_buf(),
             modules: {
                 let mut map = HashMap::new();
                 map.insert(entry_file.clone(), entry_module.clone());
@@ -518,11 +520,11 @@ impl Compiler {
                 path_buf.set_extension("ign");
             }
 
-            let full_path = std::fs::canonicalize(&path_buf)
-                .expect(&format!("Failed to find file \"{path}\""))
-                .to_str()
-                .unwrap()
-                .to_string();
+            let joined = self.base_dir.join(&path_buf);
+            let canon = std::fs::canonicalize(&joined)
+                .unwrap_or_else(|e| panic!("Failed to find file \"{path}\" at {joined:?}: {e}"));
+            let full_path = canon.to_str().unwrap().to_string();
+
             let text = std::fs::read_to_string(&full_path)
                 .expect(&format!("Failed to find file \"{path}\""));
             let tokens = Lexer::new(&text).get_tokens();
@@ -536,9 +538,14 @@ impl Compiler {
                 parser.skip_new_lines_and_semi();
             }
 
+            let old_base =
+                std::mem::replace(&mut self.base_dir, canon.parent().unwrap().to_path_buf());
+
             for i in nodes.iter() {
                 self.compile_node(i);
             }
+
+            self.base_dir = old_base;
 
             let new_instructions = self.instructions.clone();
             let path = rc_str!(full_path);
