@@ -76,7 +76,7 @@ pub struct ExecState {
     pub call_stack: Vec<CallFrame>,
     pub locals: Vec<Rc<RefCell<HashMap<u64, (Value, bool)>>>>,
     pub iterators: Vec<IteratorFrame>,
-    pub unpack_spreads: Vec<Vec<usize>>,
+    pub unpack_spreads: Vec<usize>,
 }
 
 impl ExecState {
@@ -560,19 +560,20 @@ impl VM {
         self.constants.extend(constants);
     }
 
-	fn get_stack_len_and_arg_count(&mut self, args_count: u16) -> (usize, u16) {
-		let stack_len = self.state.stack.len();
-        let (unpack_count, unpack_sum) = if let Some(last) = self.state.unpack_spreads.last_mut() {
-            (last.len() as u16, last.drain(..).sum::<usize>() as u16)
-        } else {
-            (0, 0)
-        };
-
-		(stack_len, args_count + unpack_sum - unpack_count)
-	}
+    fn argc(&mut self, n: u16) -> u16 {
+        if n != u16::MAX {
+            return n;
+        }
+        let start = self
+            .state
+            .unpack_spreads
+            .pop()
+            .expect("missing BEGIN_SPREAD");
+        (self.state.stack.len() - start) as u16
+    }
 
     pub fn call_function(&mut self, f: &Box<TFunction>, mut args_count: u16) {
-		let (stack_len, mut args_count) = self.get_stack_len_and_arg_count(args_count);
+        let stack_len = self.state.stack.len();
 
         let stack_start = stack_len - args_count as usize;
         if let Some(ref target) = f.target {
@@ -627,7 +628,7 @@ impl VM {
     }
 
     pub fn fast_call(&mut self, func: NativeFunction, args_count: u16) -> Value {
-		let (stack_len, mut args_count) = self.get_stack_len_and_arg_count(args_count);
+        let stack_len = self.state.stack.len();
         let stack_start = stack_len - args_count as usize;
         let args = &mut self.state.stack[stack_start..];
 
@@ -1678,8 +1679,9 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                     }
                 }
 
-                Inst::CALL(arg_count, keep) => {
+                Inst::CALL(argc, keep) => {
                     let func = self.pop();
+                    let argc = self.argc(*argc);
 
                     if let Value::ClassObject(obj) = &func {
                         let method = obj
@@ -1696,7 +1698,7 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                             let is_script_fn = f.handler.is_none();
 
                             self.state.stack.push(func.clone());
-                            self.call_function(&f, *arg_count + 1);
+                            self.call_function(&f, argc + 1);
 
                             if is_script_fn {
                                 code = self.instructions.clone();
@@ -1712,14 +1714,14 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                     } else if let Value::Function(f) = &func {
                         let should_skip = f.handler.is_none();
 
-                        self.call_function(f, *arg_count);
+                        self.call_function(f, argc);
 
                         if should_skip {
                             code = self.instructions.clone();
                             continue;
                         }
                     } else {
-                        let args = (0..*arg_count).map(|_| self.pop()).collect::<Vec<_>>();
+                        let args = (0..argc).map(|_| self.pop()).collect::<Vec<_>>();
 
                         match func {
                             Value::Type(TypeValue::Number) => {
@@ -1839,11 +1841,13 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                     }
                 }
                 Inst::FAST_CALL(func, args) => {
-                    let value = self.fast_call(*func, *args);
+                    let n = self.argc(*args);
+                    let value = self.fast_call(*func, n);
                     self.state.stack.push(value);
                 }
                 Inst::FAST_CALL_VOID(func, args) => {
-                    self.fast_call(*func, *args);
+                    let n = self.argc(*args);
+                    self.fast_call(*func, n);
                 }
                 Inst::RETURN(has_value) => {
                     let result = if *has_value { self.pop() } else { Value::NIL };
@@ -1987,27 +1991,39 @@ Use braces `new ...{{}}` to initialize a struct. Got {}",
                     }
                 }
 
-                Inst::BEGIN_SPREAD => self.state.unpack_spreads.push(vec![]),
+                Inst::BEGIN_SPREAD => self.state.unpack_spreads.push(self.state.stack.len()),
                 Inst::END_SPREAD => {
                     self.state.unpack_spreads.pop();
                 }
                 Inst::UNPACK => {
-                    let value = self.pop();
+                    let mut value = self.pop();
+
+                    let method = if let Value::ClassObject(obj) = &value {
+                        obj.base
+                            .borrow()
+                            .functions
+                            .borrow()
+                            .get(&hash_u64!("__unpack__"))
+                            .cloned()
+                    } else {
+                        None
+                    };
+
+                    if let Some(Value::Function(f)) = method {
+                        self.state.stack.push(value);
+                        self.call_function(&f, 1);
+                        if f.handler.is_none() {
+                            self.run(false, true);
+                        }
+                        value = self.pop();
+                    }
 
                     match value {
                         Value::List(list) | Value::Tuple(list) => {
                             let values = list.values.borrow();
-                            let count = values.len();
-
                             self.state.stack.extend(values.iter().rev().cloned());
-                            self.state
-                                .unpack_spreads
-                                .last_mut()
-                                .expect("unpack_spreads.len() === 0")
-                                .push(count);
                         }
-
-                        _ => panic!("Cannot unpack {:?}", value),
+                        _ => panic!("Cannot unpack {value:?}"),
                     }
                 }
 

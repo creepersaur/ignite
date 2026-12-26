@@ -22,6 +22,8 @@ macro_rules! list_functions {
 list_functions![
     "len",
     "push",
+    "push_unique",
+    "push_n",
     "insert",
     "remove",
     "filter",
@@ -45,7 +47,6 @@ list_functions![
     "reversed",
     "fill",
     "rep",
-    "push_n",
     "shuffle",
     "find",
     "contains",
@@ -76,6 +77,22 @@ impl ListLib {
             x.values.borrow_mut().push(new_value);
         } else {
             panic!("Can only use list.push on Lists")
+        }
+
+        Value::NIL
+    }
+
+    fn push_unique(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let [list, new_value] = get_args!(args, 2);
+
+        if let Value::List(x) = list {
+            if let mut values = x.values.borrow_mut()
+                && values.iter().any(|x| x == &new_value)
+            {
+                values.push(new_value);
+            }
+        } else {
+            panic!("Can only use list.push_unique on Lists")
         }
 
         Value::NIL
@@ -669,6 +686,8 @@ impl Library for ListLib {
         Some(match name {
             x if x == hash_u64!("len") => boxed!(Self::len),
             x if x == hash_u64!("push") => boxed!(Self::push),
+            x if x == hash_u64!("push_n") => boxed!(Self::push_n),
+            x if x == hash_u64!("push_unique") => boxed!(Self::push_unique),
             x if x == hash_u64!("insert") => boxed!(Self::insert),
             x if x == hash_u64!("remove") => boxed!(Self::remove),
             x if x == hash_u64!("filter") => boxed!(Self::filter),
@@ -694,7 +713,6 @@ impl Library for ListLib {
             x if x == hash_u64!("reversed") => boxed!(Self::reversed),
             x if x == hash_u64!("fill") => boxed!(Self::fill),
             x if x == hash_u64!("rep") => boxed!(Self::rep),
-            x if x == hash_u64!("push_n") => boxed!(Self::push_n),
             x if x == hash_u64!("shuffle") => boxed!(Self::shuffle),
             x if x == hash_u64!("unique") => boxed!(Self::unique),
             x if x == hash_u64!("sum") => boxed!(Self::sum),

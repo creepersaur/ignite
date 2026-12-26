@@ -1,0 +1,217 @@
+// fn _min(a, b) {
+// 	if a < b => return a
+// 	return b
+// }
+// fn _max(a, b) {
+// 	if a > b => return a
+// 	return b
+// }
+// fn _abs(a) {
+// 	if a < 0 => return -a
+// 	return a
+// }
+// fn _clamp(v, lo, hi) => _min(_max(v, lo), hi)
+// fn _dot(a, b) => a[0] * b[0] + a[1] * b[1]
+
+// class Rect {
+// 	let x = 0
+// 	let y = 0
+// 	let w = 0
+// 	let h = 0
+
+// 	constructor(self, x = 0, y = 0, w = 0, h = 0) {
+// 		self.x = x
+// 		self.y = y
+// 		self.w = w
+// 		self.h = h
+// 	}
+
+// 	# edges
+// 	fn left(self) => self.x
+// 	fn right(self) => self.x + self.w
+// 	fn top(self) => self.y
+// 	fn bottom(self) => self.y + self.h
+
+// 	# points
+// 	fn top_left(self) => (self.x, self.y)
+// 	fn top_right(self) => (self.right(), self.y)
+// 	fn bottom_left(self) => (self.x, self.bottom())
+// 	fn bottom_right(self) => (self.right(), self.bottom())
+// 	fn corners(self) => [self.top_left(), self.top_right(), self.bottom_left(), self.bottom_right()]
+// 	fn center(self) => (self.x + self.w / 2, self.y + self.h / 2)
+// 	fn position(self) => (self.x, self.y)
+// 	fn size(self) => (self.w, self.h)
+
+// 	# measurements
+// 	fn area(self) => self.w * self.h
+// 	fn perimeter(self) => 2 * (self.w + self.h)
+// 	fn to_array(self) => [self.x, self.y, self.w, self.h]
+
+// 	# builders
+// 	fn with_x(self, x) => new Rect(x, self.y, self.w, self.h)
+// 	fn with_y(self, y) => new Rect(self.x, y, self.w, self.h)
+// 	fn with_w(self, w) => new Rect(self.x, self.y, w, self.h)
+// 	fn with_h(self, h) => new Rect(self.x, self.y, self.w, h)
+// 	fn with_position(self, p) => new Rect(p[0], p[1], self.w, self.h)
+// 	fn with_position_xy(self, x, y) => new Rect(x, y, self.w, self.h)
+// 	fn with_size(self, s) => new Rect(self.x, self.y, s[0], s[1])
+// 	fn translated(self, o) => new Rect(self.x + o[0], self.y + o[1], self.w, self.h)
+// 	fn centered_at(self, c) => new Rect(c[0] - self.w / 2, c[1] - self.h / 2, self.w, self.h)
+// 	fn inflated(self, a) => new Rect(self.x - a, self.y - a, self.w + a * 2, self.h + a * 2)
+// 	fn scaled(self, f) => new Rect(self.x, self.y, self.w * f, self.h * f)
+// 	fn scaled_from_center(self, f) {
+// 		let c = self.center()
+// 		let w = self.w * f
+// 		let h = self.h * f
+// 		return new Rect(c[0] - w / 2, c[1] - h / 2, w, h)
+// 	}
+
+// 	# mutation
+// 	fn change_position_by(self, o) {
+// 		self.x = self.x + o[0]
+// 		self.y = self.y + o[1]
+// 	}
+// 	fn change_size_by(self, o) {
+// 		self.w = self.w + o[0]
+// 		self.h = self.h + o[1]
+// 	}
+// 	fn update(self, r) {
+// 		self.x = r.x
+// 		self.y = r.y
+// 		self.w = r.w
+// 		self.h = r.h
+// 		return r
+// 	}
+
+// 	fn union(self, o) {
+// 		let x1 = _min(self.x, o.x)
+// 		let y1 = _min(self.y, o.y)
+// 		let x2 = _max(self.right(), o.right())
+// 		let y2 = _max(self.bottom(), o.bottom())
+// 		return new Rect(x1, y1, x2 - x1, y2 - y1)
+// 	}
+// 	fn clamp_point(self, p) => (_clamp(p[0], self.x, self.right()), _clamp(p[1], self.y, self.bottom()))
+// 	fn normalized(self) => new Rect(_min(self.x, self.right()), _min(self.y, self.bottom()), _abs(self.w), _abs(self.h))
+// 	fn lerp(self, o, t) => new Rect(
+// 		self.x + (o.x - self.x) * t,
+// 		self.y + (o.y - self.y) * t,
+// 		self.w + (o.w - self.w) * t,
+// 		self.h + (o.h - self.h) * t
+// 	)
+
+// 	# collision
+// 	fn contains_point(self, x, y) => x >= self.x && y >= self.y && x <= self.right() && y <= self.bottom()
+// 	fn contains_point_fully(self, x, y) => x > self.x && y > self.y && x < self.right() && y < self.bottom()
+// 	fn contains_point_vec2(self, p) => self.contains_point(p[0], p[1])
+// 	fn contains_point_fully_vec2(self, p) => self.contains_point_fully(p[0], p[1])
+// 	fn contains_mouse(self) => self.contains_point(mouse_x(), mouse_y())
+// 	fn contains_mouse_global(self) => self.contains_point(mouse_x_global(), mouse_y_global())
+// 	fn contains_mouse_fully(self) => self.contains_point_fully(mouse_x(), mouse_y())
+// 	fn contains_mouse_fully_global(self) => self.contains_point_fully(mouse_x_global(), mouse_y_global())
+// 	fn contains_rect_fully(self, o) => self.x <= o.x && self.y <= o.y && self.right() >= o.right() && self.bottom() >= o.bottom()
+// 	fn intersects(self, o) => self.x < o.right() && self.right() > o.x && self.y < o.bottom() && self.bottom() > o.y
+
+// 	fn intersection(self, o) {
+// 		let x1 = _max(self.x, o.x)
+// 		let y1 = _max(self.y, o.y)
+// 		let x2 = _min(self.right(), o.right())
+// 		let y2 = _min(self.bottom(), o.bottom())
+// 		if x1 < x2 && y1 < y2 => return new Rect(x1, y1, x2 - x1, y2 - y1)
+// 		return nil
+// 	}
+
+// 	fn resolve_collision(self, o) {
+// 		let c = self.intersection(o)
+// 		if c == nil => return nil
+// 		let sc = self.center()
+// 		let oc = o.center()
+// 		let dir = 1
+// 		if c.w < c.h {
+// 			if sc[0] < oc[0] => dir = -1
+// 			self.x = self.x + c.w * dir
+// 			return (dir, 0)
+// 		}
+// 		if sc[1] < oc[1] => dir = -1
+// 		self.y = self.y + c.h * dir
+// 		return (0, dir)
+// 	}
+
+// 	# OBB (SAT), angles in radians
+// 	fn intersection_obb(self, angle, o, other_angle) {
+// 		let a0 = (math::cos(angle), math::sin(angle))
+// 		let a1 = (-a0[1], a0[0])
+// 		let b0 = (math::cos(other_angle), math::sin(other_angle))
+// 		let b1 = (-b0[1], b0[0])
+// 		let sc = self.center()
+// 		let oc = o.center()
+// 		let d = (oc[0] - sc[0], oc[1] - sc[1])
+
+// 		let min_overlap = 999999999
+// 		let mtv = (0, 0)
+// 		let axes = [a0, a1, b0, b1]
+
+// 		for i in 0..4 {
+// 			let n = axes[i]
+// 			let ra = self.w / 2 * _abs(_dot(a0, n)) + self.h / 2 * _abs(_dot(a1, n))
+// 			let rb = o.w / 2 * _abs(_dot(b0, n)) + o.h / 2 * _abs(_dot(b1, n))
+// 			let dist = _dot(d, n)
+// 			let overlap = ra + rb - _abs(dist)
+
+// 			if overlap <= 0 => return nil
+
+// 			if overlap < min_overlap {
+// 				min_overlap = overlap
+// 				let s = overlap
+// 				if dist > 0 => s = -overlap
+// 				mtv = (n[0] * s, n[1] * s)
+// 			}
+// 		}
+// 		return mtv
+// 	}
+// 	fn intersects_obb(self, angle, o, other_angle) => self.intersection_obb(angle, o, other_angle) != nil
+
+// 	fn resolve_collision_obb(self, angle, o, other_angle) {
+// 		let mtv = self.intersection_obb(angle, o, other_angle)
+// 		if mtv == nil => return nil
+// 		let len = math::sqrt(_dot(mtv, mtv))
+// 		if len <= 0.000001 => return nil
+// 		self.change_position_by(mtv)
+// 		return (mtv[0] / len, mtv[1] / len)
+// 	}
+
+// 	# order: TL, TR, BR, BL
+// 	fn corners_by_angle(self, angle) {
+// 		let c = self.center()
+// 		let s = math::sin(angle)
+// 		let co = math::cos(angle)
+// 		let hw = self.w / 2
+// 		let hh = self.h / 2
+// 		fn rot(x, y) => (c[0] + x * co - y * s, c[1] + x * s + y * co)
+// 		return [rot(-hw, -hh), rot(hw, -hh), rot(hw, hh), rot(-hw, hh)]
+// 	}
+
+// 	# drawing
+// 	fn draw(self, color) => draw_rectangle(self.x, self.y, self.w, self.h, ...color)
+// 	fn draw_rounded(self, radius, color) => draw_rectangle_rounded(self.x, self.y, self.w, self.h, radius, ...color)
+// 	fn draw_rounded_ex(self, tl, tr, bl, br, color) => draw_rectangle_rounded_ex(self.x, self.y, self.w, self.h, tl, tr, bl, br, ...color)
+// 	fn draw_lines(self, thick, color) => draw_rectangle_lines(self.x, self.y, self.w, self.h, thick, ...color)
+// 	fn draw_lines_rounded(self, radius, thick, color) => draw_rectangle_lines_rounded(self.x, self.y, self.w, self.h, radius, thick, ...color)
+// 	fn draw_lines_rounded_ex(self, tl, tr, bl, br, thick, color) => draw_rectangle_lines_rounded_ex(self.x, self.y, self.w, self.h, tl, tr, bl, br, thick, ...color)
+// 	fn draw_rotated(self, angle, color) {
+// 		let c = self.center()
+// 		draw_rectangle_rotated(c[0], c[1], self.w, self.h, angle, ...color)
+// 	}
+// 	fn draw_lines_rotated(self, angle, thick, color) {
+// 		let c = self.corners_by_angle(angle)
+// 		for i in 0..4 {
+// 			let a = c[i]
+// 			let b = c[(i + 1) % 4]
+// 			draw_line(a[0], a[1], b[0], b[1], thick, ...color)
+// 		}
+// 	}
+// }
+
+// # constructors
+// fn rect(x, y, w, h) => new Rect(x, y, w, h)
+// fn rect_from_corners(a, b) => new Rect(_min(a[0], b[0]), _min(a[1], b[1]), _abs(a[0] - b[0]), _abs(a[1] - b[1]))
+// fn rect_from_center(c, w, h) => new Rect(c[0] - w / 2, c[1] - h / 2, w, h)

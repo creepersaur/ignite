@@ -6,14 +6,6 @@ export fn calculation_func(node_id, f) {
 	}
 }
 
-class Position {
-	constructor(self, x = 0, y = 0) {
-		self.x, self.y = x, y
-	}
-
-	fn zero() => new Position()
-}
-
 export class Node {
 	constructor(self, node_id, func) {
 		self.id = node_id
@@ -21,13 +13,19 @@ export class Node {
 		self.inputs = {}
 		self.outputs = {}
 
-		self.position = Position::zero()
+		self.inputs_ordered = []
+		self.outputs_ordered = []
+
+		self.rect = new Rect(0, 0, 100, 80)
+		self.selected = false
+		self.dragging = nil
 
 		if func => calculation_func(node_id, func)
 	}
 
 	fn add_input(self, name, node, output) {
 		self.inputs[name] = (node, output)
+		self.inputs_ordered.push(name)
 	}
 	fn add_output(self, name, node, input) {
 		node.add_input(input, node, name)
@@ -38,6 +36,7 @@ export class Node {
 		self.inputs[name][0].outputs[self.inputs[name][1]]
 	}
 	fn set(self, name, value) {
+		self.outputs_ordered.push(name)
 		self.outputs["out"] = value
 	}
 
@@ -57,9 +56,69 @@ export class Node {
 		self.calculate()
 	}
 
+	fn update(self) {
+		if is_mouse_button_pressed(0) => self.selected = false
+		if self.rect.contains_mouse() && is_mouse_button_pressed(0) {
+			self.selected = true
+			self.dragging = mouse_position()
+		}
+
+		if self.dragging && let (o_mx, o_my) = self.dragging {
+			let (mx, my) = mouse_position()
+			self.rect.change_position_by((mx - o_mx, my - o_my))
+			self.dragging = (mx, my)
+		}
+		if is_mouse_button_released(0) => self.dragging = nil
+	}
+
 	fn draw(self) {
-		let width = 20 + measure_text_w(self.id, 16, 0)
-		draw_rectangle(0, 0, width, 100, ...GRAY)
-		draw_text()
+		const title_height = 20
+		const RADIUS = 5
+
+		let text_width = measure_text_w(self.id, 16, 0)
+		let text_height = measure_text_h(self.id, 16, 0)
+
+		self.rect.draw_rounded(RADIUS, GRAY)
+		draw_rectangle_rounded_ex(self.rect.x, self.rect.y, self.rect.w, 20, RADIUS, RADIUS, 0, 0, ...DARKRED)
+
+		draw_text(
+			self.id,
+			self.rect.x + self.rect.w/2 - text_width / 2,
+			self.rect.y + title_height/2 - text_height/2,
+			16,
+			0,
+			...WHITE
+		)
+
+		self.rect.draw_lines_rounded(RADIUS, 1.5, WHITE.with_alpha(self.selected ? 1 : 0.2))
+
+		// Draw Inputs
+		let i = 0
+		for key in self.inputs.keys() {
+			let x, y = self.rect.x, self.rect.y + 36 + 26 * i++
+			draw_circle(x, y, 5, ...WHITE)
+			draw_text(
+				key,
+				x + 10,
+				y - text_height/2,
+				16,
+				0,
+				...WHITE
+			)
+		}
+
+		i = 0
+		for key in self.outputs.keys() {
+			let x, y = self.rect.x, self.rect.y + 36 + 26 * i++
+			draw_circle(x + self.rect.w, y, 5, ...WHITE)
+			draw_text(
+				key,
+				x + self.rect.w - measure_text_w(key, 16, 0) - 10,
+				y - text_height/2,
+				16,
+				0,
+				...WHITE
+			)
+		}
 	}
 }

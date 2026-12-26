@@ -373,9 +373,12 @@ impl Compiler {
                 block,
                 name.is_none(),
             ),
-            Node::FunctionCall { target, args, keep, contains_unpack } => {
-                self.compile_function_call(target, args, keep, contains_unpack)
-            }
+            Node::FunctionCall {
+                target,
+                args,
+                keep,
+                contains_unpack,
+            } => self.compile_function_call(target, args, keep, contains_unpack),
 
             Node::IfStatement {
                 condition,
@@ -1002,10 +1005,22 @@ impl Compiler {
         self.emit_get_prop(member, is_static);
     }
 
-    pub fn compile_function_call(&mut self, target: &Box<Node>, args: &Vec<Node>, keep: &bool, contains_unpack: &bool) {
-		if *contains_unpack {
-			self.instructions.push(Inst::BEGIN_SPREAD);
-		}
+    pub fn compile_function_call(
+        &mut self,
+        target: &Box<Node>,
+        args: &Vec<Node>,
+        keep: &bool,
+        contains_unpack: &bool,
+    ) {
+        let argc = if *contains_unpack {
+            u16::MAX
+        } else {
+            args.len() as u16
+        };
+
+        if *contains_unpack {
+            self.instructions.push(Inst::BEGIN_SPREAD);
+        }
         for i in args.iter().rev() {
             self.compile_node(i);
         }
@@ -1022,15 +1037,11 @@ impl Compiler {
                 is_native
             }
         {
-            self.instructions
-                .push(Inst::FAST_CALL(f, args.len() as u16))
+            self.instructions.push(Inst::FAST_CALL(f, argc as u16))
         } else {
             self.compile_node(&**target);
-            self.instructions.push(Inst::CALL(args.len() as u16, *keep));
+            self.instructions.push(Inst::CALL(argc as u16, *keep));
         }
-		if *contains_unpack {
-			self.instructions.push(Inst::END_SPREAD);
-		}
     }
 
     pub fn compile_if_statement(
@@ -1691,11 +1702,17 @@ impl Compiler {
     }
 
     pub fn compile_class_init(&mut self, target: &Box<Node>, parameters: &Vec<Node>) {
+        let spread = parameters.iter().any(|p| matches!(p, Node::Unpack(_)));
+        if spread {
+            self.instructions.push(Inst::BEGIN_SPREAD);
+        }
         for i in parameters.iter().rev() {
             self.compile_node(i);
         }
-
         self.compile_node(&**target);
+        if spread {
+            self.instructions.push(Inst::END_SPREAD);
+        }
         self.instructions
             .push(Inst::INIT_CLASS(parameters.len() as u16));
     }

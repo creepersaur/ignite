@@ -1,3 +1,31 @@
-let data = ["John", "Doe"]
+import Flake from "flake" using Flake::*
+import Node, calculation_func from "node"
 
-println(...data)
+let nodes = []
+
+let A = new Node("A", fn(self) => self.set("out", 1))
+let B = new Node("B", fn(self) => self.set("out", 1))
+
+let OUT = new Node(
+    "output",
+    fn(self) => self.set(
+		"out",
+		self.get("a") + self.get("b")
+	)
+)
+
+OUT.add_input("a", A, "out")
+OUT.add_input("b", B, "out")
+OUT.recalculate()
+
+A.rect.x = 000
+B.rect.x = 300
+OUT.rect.x = 600
+nodes.append([A, B, OUT])
+
+while window(BLACK) {
+	for i in nodes {
+		i.update()
+		i.draw()
+	}
+}
