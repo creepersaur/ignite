@@ -1131,7 +1131,7 @@ impl Parser {
         self.advance()?; // consume LPAREN
 
         let mut args = vec![];
-		let mut contains_unpack = false;
+        let mut contains_unpack = false;
 
         loop {
             self.skip_new_lines();
@@ -1151,12 +1151,12 @@ impl Parser {
                 break;
             }
 
-			if self.check(TokenKind::UNPACK) {
-				args.push(self.parse_unpack()?);
-				contains_unpack = true;
-			} else {
-				args.push(self.parse_expression()?);
-			}
+            if self.check(TokenKind::UNPACK) {
+                args.push(self.parse_unpack()?);
+                contains_unpack = true;
+            } else {
+                args.push(self.parse_expression()?);
+            }
 
             if let Ok(next) = self.current()
                 && next.kind == TokenKind::COMMA
@@ -1174,7 +1174,7 @@ impl Parser {
             target: boxed!(expr),
             args,
             keep: false,
-			contains_unpack,
+            contains_unpack,
         })
     }
 
@@ -1700,17 +1700,26 @@ impl Parser {
     }
 
     fn parse_return(&mut self) -> NodeResult {
-        self.advance()?;
+        self.advance()?; // consume `return`
 
-        if let Ok(next) = self.current()
-            && !matches!(next.kind, TokenKind::NEWLINE | TokenKind::SEMI)
-        {
-            Ok(Node::ReturnStatement(Some(boxed!(
-                self.parse_expression()?
-            ))))
-        } else {
-            Ok(Node::ReturnStatement(None))
+        let is_end = matches!(
+            self.current().map(|t| t.kind),
+            Ok(TokenKind::NEWLINE)
+                | Ok(TokenKind::SEMI)
+                | Ok(TokenKind::RPAREN)
+                | Ok(TokenKind::RBRACE)
+                | Ok(TokenKind::RBRACK)
+                | Ok(TokenKind::COMMA)
+                | Err(_)
+        );
+
+        if is_end {
+            return Ok(Node::ReturnStatement(None));
         }
+
+        Ok(Node::ReturnStatement(Some(Box::new(
+            self.parse_expression()?,
+        ))))
     }
     fn parse_break(&mut self) -> NodeResult {
         self.advance()?;

@@ -34,6 +34,7 @@ list_functions![
     "pop",
     "clear",
     "append",
+	"append_unique",
     "append_left",
     "append_reverse",
     "concat",
@@ -87,7 +88,7 @@ impl ListLib {
 
         if let Value::List(x) = list {
             if let mut values = x.values.borrow_mut()
-                && values.iter().any(|x| x == &new_value)
+                && !values.iter().any(|x| x == &new_value)
             {
                 values.push(new_value);
             }
@@ -278,6 +279,30 @@ impl ListLib {
             }
         } else {
             panic!("Can only use list.append on Lists");
+        }
+
+        Value::NIL
+    }
+
+    fn append_unique(_vm: &mut VM, args: Vec<Value>) -> Value {
+        let [list, other] = get_args!(args, 2);
+
+        if let Value::List(inner) = list {
+            if let Value::List(other_inner) = other {
+                let mut target = inner.values.borrow_mut();
+                let source = other_inner.values.borrow();
+
+                let mut seen: HashSet<Value> = target.iter().cloned().collect();
+                for item in source.iter() {
+                    if seen.insert(item.clone()) {
+                        target.push(item.clone());
+                    }
+                }
+            } else {
+                panic!("Can only `append_unique` another List/Tuple on a List")
+            }
+        } else {
+            panic!("Can only use list.append_unique on Lists");
         }
 
         Value::NIL
@@ -698,6 +723,7 @@ impl Library for ListLib {
             x if x == hash_u64!("pop") => boxed!(Self::pop),
             x if x == hash_u64!("clear") => boxed!(Self::clear),
             x if x == hash_u64!("append") => boxed!(Self::append),
+            x if x == hash_u64!("append_unique") => boxed!(Self::append_unique),
             x if x == hash_u64!("append_left") => boxed!(Self::append_left),
             x if x == hash_u64!("append_reverse") => boxed!(Self::append_reverse),
             x if x == hash_u64!("concat") => boxed!(Self::concat),

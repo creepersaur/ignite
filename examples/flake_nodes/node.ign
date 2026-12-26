@@ -1,0 +1,226 @@
+let calculation_functions = {}
+export let dragging_output = nil
+
+export fn calculation_func(node_id, f) {
+	if !calculation_functions.contains_key(node_id) {
+		calculation_functions[node_id] = f
+	}
+}
+
+export class Node {
+	constructor(self, node_id, func) {
+		self.id = node_id
+		self.cached = false
+		self.inputs = {}
+		self.outputs = {}
+
+		self.inputs_ordered = []
+		self.outputs_ordered = []
+
+		self.rect = new Rect(0, 0, 100, 80)
+		self.selected = false
+		self.frames_since_selection = 0
+		self.dragging = nil
+
+		if func => calculation_func(node_id, func)
+	}
+
+	fn add_inputs_ordered(self, x) {
+		self.inputs_ordered.append_unique(x)
+		self
+	}
+	fn add_outputs_ordered(self, x) {
+		self.outputs_ordered.append_unique(x)
+		self
+	}
+
+	fn add_input(self, name, node, output) {
+		self.inputs[name] = (node, output)
+		self.inputs_ordered.push_unique(name)
+	}
+	fn add_output(self, name, node, input) {
+		node.add_input(input, node, name)
+	}
+
+	fn get(self, name) {
+		let (src_node, out_name) = self.inputs.get(name) ?? return
+		(src_node ?? return).calculate()
+
+		return src_node.outputs.get(out_name)
+	}
+	fn set(self, name, value) {
+		self.outputs_ordered.push_unique(name)
+		self.outputs[name] = value
+	}
+	fn get_output(self, name) => self.outputs.get(name)
+
+	fn mark_dirty_recursive(self) {
+		self.cached = false
+
+		for (node, _) in self.inputs.values() {
+			node.mark_dirty_recursive()
+		}
+	}
+	fn calculate(self) => if !self.cached {
+		(calculation_functions.get(self.id) ?? return)(self)
+	}
+
+	fn recalculate(self) {
+		self.mark_dirty_recursive()
+		self.calculate()
+	}
+
+	fn draw_connections(self) {
+		for (input, (node, output)) in self.inputs.items() {
+			let (ix, iy) = self.get_position_of_input(input)
+			let (ox, oy) = node.get_position_of_output(output)
+
+			draw_line(
+				ix, iy,
+				ox, oy,
+				1,
+				...RED
+			)
+
+			// draw text above center
+			let cx, cy = (ix + ox)/2, (iy + oy)/2
+			let value = string(self.get(input))
+
+			draw_text(value, cx - measure_text_w(value, 16, 0)/2, cy - 20, 16, 0, ...RED)
+		}
+	}
+
+	fn get_position_of_input(self, name) {
+		let i = self.inputs_ordered.find(name)
+		return (self.rect.x, self.rect.y + 36 + 26 * i)
+	}
+
+	fn get_position_of_output(self, name) {
+		let i = self.outputs_ordered.find(name)
+		return (self.rect.x + self.rect.w, self.rect.y + 36 + 26 * i)
+	}
+
+	fn update_output_dragging(self) {
+		for i in self.outputs_ordered {
+			let (ox, oy) = self.get_position_of_output(i)
+			let output_rect = new Rect(ox - 5, oy - 5, 10, 10)
+
+			if output_rect.contains_mouse() && is_mouse_button_pressed(0) {
+				dragging_output = (self, i)
+			}
+		}
+	}
+
+	fn check_input_connected(self) {
+		for i in self.inputs_ordered {
+			let (ix, iy) = self.get_position_of_input(i)
+			let input_rect = new Rect(ix - 5, iy - 5, 10, 10)
+
+			if input_rect.contains_mouse() {
+				self.add_input(i, dragging_output[0], dragging_output[1])
+			}
+		}
+	}
+
+	fn draw_dragging_output(nodes) {
+		if is_mouse_button_released(0) {
+			for i in nodes {
+				i.check_input_connected()
+			}
+
+			dragging_output = nil
+		}
+
+		if !dragging_output => return
+
+		let (node, output) = dragging_output
+		draw_line(
+			...node.get_position_of_output(output),
+			...mouse_position(),
+			1,
+			...GREEN
+		)
+	}
+
+	fn update(self, frames, dragging) {
+		self.update_output_dragging()
+
+		if is_mouse_button_pressed(0) => self.selected = false
+		if !dragging && self.rect.contains_mouse() && is_mouse_button_pressed(0) && !dragging_output {
+			self.selected = true
+			self.frames_since_selection = frames
+			self.dragging = mouse_position()
+		}
+
+		if self.dragging && let (o_mx, o_my) = self.dragging {
+			let (mx, my) = mouse_position()
+			self.rect.change_position_by((mx - o_mx, my - o_my))
+			self.dragging = (mx, my)
+		}
+		if is_mouse_button_released(0) => self.dragging = nil
+
+		return self.dragging
+	}
+
+	fn draw(self) {
+		const title_height = 20
+		const RADIUS = 5
+
+		let text_width = measure_text_w(self.id, 16, 0)
+		let text_height = measure_text_h(self.id, 16, 0)
+
+		self.rect.draw_rounded(RADIUS, GRAY)
+		draw_rectangle_rounded_ex(self.rect.x, self.rect.y, self.rect.w, 20, RADIUS, RADIUS, 0, 0, ...DARKRED)
+
+		draw_text(
+			self.id,
+			self.rect.x + self.rect.w/2 - text_width / 2,
+			self.rect.y + title_height/2 - text_height/2,
+			16,
+			0,
+			...WHITE
+		)
+
+		self.rect.draw_lines_rounded(RADIUS, 1.5, WHITE.with_alpha(self.selected ? 1 : 0.2))
+
+		// Draw Inputs
+		let i = 0
+		for key in self.inputs_ordered {
+			let x, y = self.rect.x, self.rect.y + 36 + 26 * i++
+			draw_circle(x, y, 5, ...WHITE)
+			draw_text(
+				key,
+				x + 10,
+				y - text_height/2,
+				16,
+				0,
+				...WHITE
+			)
+		}
+
+		i = 0
+		for key in self.outputs_ordered {
+			let x, y = self.rect.x, self.rect.y + 36 + 26 * i++
+			draw_circle(x + self.rect.w, y, 5, ...WHITE)
+			draw_text(
+				key,
+				x + self.rect.w - measure_text_w(key, 16, 0) - 10,
+				y - text_height/2,
+				16,
+				0,
+				...WHITE
+			)
+
+			self.selected && let name = self.get_output(key) && draw_text(
+				string(name),
+				x + self.rect.w + 10,
+				y - text_height/2,
+				16,
+				0,
+				...WHITE
+			)
+		}
+
+		self.draw_connections()
+	}
+}

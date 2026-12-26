@@ -1,0 +1,48 @@
+import Flake from "flake" using Flake::*
+import Node, calculation_func from "node"
+
+let frames = 0
+let nodes = []
+
+let A = new Node("A", fn(self) => self.set("out", 1))
+	.add_outputs_ordered(["out"])
+let B = new Node("B", fn(self) => self.set("out", 1))
+	.add_outputs_ordered(["out"])
+
+let ADD = new Node(
+    "add",
+    fn(self) => self.set(
+		"out",
+		(self.get("a") ?? return) + (self.get("b") ?? return)
+	)
+)
+.add_inputs_ordered(["a", "b"])
+.add_outputs_ordered(["out"])
+
+let OUT = new Node("output")
+.add_inputs_ordered(["in"])
+
+A.rect.x = 000
+B.rect.x = 300
+ADD.rect.x = 450
+OUT.rect.x = 600
+nodes.append([A, B, ADD, OUT])
+
+while window(BLACK) {
+	Node::draw_dragging_output(nodes)
+
+	let dragging = false
+	for i in nodes {
+		if i.update(frames, dragging) {
+			dragging = true
+		}
+	}
+
+	nodes.sort_by(fn(a, b) => a.frames_since_selection - b.frames_since_selection)
+
+	for i in nodes.reversed() {
+		i.draw()
+	}
+
+	frames++
+}
